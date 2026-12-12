@@ -7,6 +7,7 @@ import { config } from '../config.js';
 import { getSettings } from '../lib/settings.js';
 import { createPlaybackToken, headerHost, hostAllowed, verifyPlaybackToken } from '../lib/playback.js';
 import type { PlaybackCache } from './media.js';
+import type { MediaSupervisor } from '../media/supervisor.js';
 
 /** Media tokens handed out by the embed page; the player reloads the page before they run out. */
 export const EMBED_TOKEN_HOURS = 24;
@@ -56,7 +57,32 @@ function page(reply: FastifyReply, status: number, cfg: EmbedConfig, frameAncest
  * Allowed domains are enforced by the browser (CSP frame-ancestors) and by checking where the page is
  * loaded from; a stream that requires a token only plays with a valid ?token.
  */
-export async function embedRoutes(app: FastifyInstance, { sql, playback }: { sql: Sql; playback: PlaybackCache }) {
+export async function embedRoutes(app: FastifyInstance, { sql, playback, media }: { sql: Sql; playback: PlaybackCache; media?: MediaSupervisor }) {
+  /**
+   * Is the stream on air? Used by the WordPress plugin (and anything else) to show the player only while
+   * the encoder sends. Answers for every stream that has playback on; a stream that requires a token only
+   * answers with a valid ?token. Reveals nothing beyond what the embed page itself shows.
+   */
+  // Every visitor of a page with the plugin asks about every 15 s; generous, so a school or church behind one address still fits.
+  app.get('/embed/:pid/status', { config: { rateLimit: { max: 1200, timeWindow: '1 minute' } } }, async (req: FastifyRequest, reply) => {
+    const { pid } = req.params as { pid: string };
+    const q = z.object({ token: z.string().max(64).optional() }).safeParse(req.query);
+    const token = q.success ? q.data.token : undefined;
+    reply
+      .header('access-control-allow-origin', '*')
+      .header('cross-origin-resource-policy', 'cross-origin')
+      .header('cache-control', 'public, max-age=5');
+    const info = /^[a-z0-9]{6,32}$/.test(pid) ? await playback.lookup(pid) : null;
+    if (!info) return reply.status(404).send({ error: 'not_found' });
+    if (info.requireToken && !(token && verifyPlaybackToken(pid, info.tokenSecret, token))) {
+      return reply.status(403).send({ error: 'playback_restricted' });
+    }
+    // The embed player always shows the main feed, so that is what counts as live.
+    const ingest = media?.ingestState(info.id);
+    return { live: !!ingest?.online, since: ingest?.online ? ingest.since : null, title: info.name };
+  });
+
+
   app.get('/embed/:pid', async (req: FastifyRequest, reply) => {
     const { pid } = req.params as { pid: string };
     const q = z.object({ token: z.string().max(64).optional() }).safeParse(req.query);

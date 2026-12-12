@@ -1,0 +1,257 @@
+# Restream Live
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"X-Domain: restream-live\n"
+
+#: includes/class-options.php:173
+msgid "That is not a Restream embed link or playback ID. Copy the embed link from Restream (Streams, Embed)."
+msgstr ""
+
+#: includes/class-render.php:30
+msgid "The live stream has started."
+msgstr ""
+
+#: includes/class-render.php:31
+msgid "The live stream has ended."
+msgstr ""
+
+#: includes/class-render.php:88
+msgid "We are not live right now. The stream appears here by itself as soon as we go live."
+msgstr ""
+
+#: includes/class-render.php:151
+msgid "Restream Live: no stream set. Choose one under Settings, Restream Live, or add stream=\"…\" with the embed link."
+msgstr ""
+
+#: includes/class-render.php:215
+msgid "Live stream"
+msgstr ""
+
+#: includes/class-render.php:283 includes/class-settings.php:33 includes/class-settings.php:33 includes/class-settings.php:160 includes/class-updater.php:151 restream-live.php
+msgid "Restream Live"
+msgstr ""
+
+#: includes/class-render.php:284
+msgid "Shows the live stream as soon as you go live in Restream, and hides it again when you stop."
+msgstr ""
+
+#: includes/class-render.php:285 includes/class-settings.php:181
+msgid "Stream"
+msgstr ""
+
+#: includes/class-render.php:286
+msgid "Paste the embed link from Restream (Streams, Embed). Leave empty for the stream from the plugin settings."
+msgstr ""
+
+#: includes/class-render.php:287 includes/class-settings.php:188
+msgid "When not live"
+msgstr ""
+
+#: includes/class-render.php:288
+msgid "As in the settings"
+msgstr ""
+
+#: includes/class-render.php:289 includes/class-settings.php:193
+msgid "Show a message"
+msgstr ""
+
+#: includes/class-render.php:290 includes/class-settings.php:194
+msgid "Show an image"
+msgstr ""
+
+#: includes/class-render.php:291 includes/class-settings.php:195
+msgid "Show nothing"
+msgstr ""
+
+#: includes/class-render.php:292 includes/class-settings.php:211
+msgid "Message"
+msgstr ""
+
+#: includes/class-render.php:293
+msgid "Image address"
+msgstr ""
+
+#: includes/class-render.php:294
+msgid "Start playing by itself (muted)"
+msgstr ""
+
+#: includes/class-render.php:295
+msgid "On"
+msgstr ""
+
+#: includes/class-render.php:296
+msgid "Off"
+msgstr ""
+
+#: includes/class-render.php:297
+msgid "The live stream appears here on your site while you are live."
+msgstr ""
+
+#: includes/class-render.php:298
+msgid "Stream from the plugin settings"
+msgstr ""
+
+#: includes/class-render.php:299
+msgid "No stream set yet. Paste an embed link in the block settings or under Settings, Restream Live."
+msgstr ""
+
+#: includes/class-settings.php:44
+msgid "Settings"
+msgstr ""
+
+#: includes/class-settings.php:107
+msgid "You are not allowed to do this."
+msgstr ""
+
+#: includes/class-settings.php:111
+msgid "Fill in the Restream address and a stream first, then save."
+msgstr ""
+
+#: includes/class-settings.php:123
+msgid "Could not reach Restream: %s"
+msgstr ""
+
+#: includes/class-settings.php:127
+msgid "Restream answers, but does not know this stream, or its hotlink and embed are switched off."
+msgstr ""
+
+#: includes/class-settings.php:130
+msgid "This stream only plays with a signed link. Create one in Restream (Streams, Embed, Create link) and paste it as the stream."
+msgstr ""
+
+#: includes/class-settings.php:135
+msgid "Unexpected answer from Restream (HTTP %d). Is the address right?"
+msgstr ""
+
+#: includes/class-settings.php:142
+msgid "Connected. \"%s\" is live right now."
+msgstr ""
+
+#: includes/class-settings.php:144
+msgid "Connected. \"%s\" is not live now; the player appears by itself when it is."
+msgstr ""
+
+#: includes/class-settings.php:161
+msgid "Shows your live stream on this site the moment you go live, and takes it away again when the stream ends. Visitors do not need to reload the page."
+msgstr ""
+
+#: includes/class-settings.php:171
+msgid "Restream address"
+msgstr ""
+
+#: includes/class-settings.php:174
+msgid "Filled in already when you downloaded the plugin from your Restream."
+msgstr ""
+
+#: includes/class-settings.php:176
+msgid "This address does not use HTTPS: the plugin works, but cannot update itself. Give Restream a domain with HTTPS to get updates."
+msgstr ""
+
+#: includes/class-settings.php:184
+msgid "Paste the embed link from Restream (Streams, Embed), or the playback ID. For a stream that only plays with a signed link, paste that link."
+msgstr ""
+
+#: includes/class-settings.php:214
+msgid "Leave empty for the standard text. Also used as the description of the image."
+msgstr ""
+
+#: includes/class-settings.php:218
+msgid "Image"
+msgstr ""
+
+#: includes/class-settings.php:221
+msgid "Choose image"
+msgstr ""
+
+#: includes/class-settings.php:225
+msgid "Player"
+msgstr ""
+
+#: includes/class-settings.php:228
+msgid "Start playing by itself (muted, visitors can turn the sound on)"
+msgstr ""
+
+#: includes/class-settings.php:229
+msgid "Show the stream name in the player"
+msgstr ""
+
+#: includes/class-settings.php:230
+msgid "Low latency (WebRTC, about one second behind)"
+msgstr ""
+
+#: includes/class-settings.php:235
+msgid "Check every"
+msgstr ""
+
+#: includes/class-settings.php:237
+msgid "seconds"
+msgstr ""
+
+#: includes/class-settings.php:238
+msgid "How quickly the player appears after you go live. Pages that are not visible do not check."
+msgstr ""
+
+#: includes/class-settings.php:245
+msgid "Test the connection"
+msgstr ""
+
+#: includes/class-settings.php:247
+msgid "Checking…"
+msgstr ""
+
+#: includes/class-settings.php:247
+msgid "Test now"
+msgstr ""
+
+#: includes/class-settings.php:251
+msgid "Putting the stream on a page"
+msgstr ""
+
+#: includes/class-settings.php:253
+msgid "In the block editor, add the \"Restream Live\" block. Anywhere else, use a shortcode:"
+msgstr ""
+
+#: includes/class-settings.php:254
+msgid "the stream from these settings"
+msgstr ""
+
+#: includes/class-settings.php:255
+msgid "another stream, and nothing when it is not live"
+msgstr ""
+
+#: includes/class-settings.php:256
+msgid "We are live!"
+msgstr ""
+
+#: includes/class-settings.php:256
+msgid "content that is only visible while you are live, for example a banner on the home page"
+msgstr ""
+
+#: includes/class-settings.php:257
+msgid "content that is only visible while you are not live"
+msgstr ""
+
+#: includes/class-settings.php:258
+msgid "Other options for [restream_live]: message=\"…\", image=\"…\", autoplay=\"0\", lowlatency=\"1\", title=\"0\", interval=\"10\"."
+msgstr ""
+
+#: includes/class-updater.php:161
+msgid "Shows your Restream live stream on your site the moment you go live, and hides it again when the stream ends."
+msgstr ""
+
+#: includes/class-updater.php:182
+msgid "Updates of Restream Live only install over HTTPS."
+msgstr ""
+
+#: includes/class-updater.php:185
+msgid "Restream did not publish a checksum for this update."
+msgstr ""
+
+#: includes/class-updater.php:195
+msgid "The downloaded update does not match the checksum from Restream. Try again."
+msgstr ""
+
+#: restream-live.php
+msgid "Shows your Restream live stream on your site the moment you go live, and hides it again when the stream ends. Shortcode [restream_live] and a \"Restream Live\" block."
+msgstr ""

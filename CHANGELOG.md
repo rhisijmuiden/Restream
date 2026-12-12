@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.9.0 · WordPress plugin: your stream on your site the moment you go live
+
+- **WordPress plugin "Restream Live"**, downloadable from the new page **Broadcast › WordPress**. The download has the address of this Restream filled in, so it works as soon as it is activated (WordPress 6.5+, PHP 7.4+, English and Dutch).
+  - **Block "Restream Live"** and **shortcode `[restream_live]`**: the player appears by itself when the encoder starts sending, and disappears again when it stops (one missed answer does not tear down a playing video). Visitors never reload, and it keeps working behind page caches, because the page asks Restream itself. One request per stream per page, paused while the tab is hidden.
+  - When not live: a message, an image, or nothing. Autoplay (muted), low latency (WebRTC) and the stream name are options, per site or per block/shortcode.
+  - `[restream_live_only]…[/restream_live_only]` and `[restream_offline_only]…[/restream_offline_only]` show content only while you are, or are not, live (for example a "We are live!" banner). Events `restream:live` and `restream:offline` for theme developers.
+  - Settings › Restream Live with a **connection test**. Works with streams limited to your domains and with signed links; the page in Restream creates a signed link for WordPress with one click.
+  - **Updates** come from this Restream through the normal WordPress updates screen, only over HTTPS, and are checked against a SHA-256 checksum before WordPress installs them. Players only point at the Restream from the settings, so authors cannot use the shortcode to embed another site.
+- **Shortcode builder** on the WordPress page: pick a stream and what to show when not live, copy the shortcode or the embed link.
+- New public endpoint `GET /embed/<playbackId>/status` → `{ "live": true, "since": "…", "title": "…" }` (CORS, cached 5 s; streams that require a token need `?token=`). See [docs/API.md](docs/API.md).
+
 ## 1.8.0 · Guided installer and a Proxmox LXC template
 
 - **Guided installer** for a Debian 13 server (`install.sh`, in English or Dutch): domain or IP address (with a DNS check that explains Cloudflare's grey cloud), Let's Encrypt or self-signed, administrator email and name, production or test channel, standard or own media ports, firewall, and a summary to confirm. Every answer is also an option (`--tls`, `--admin-name`, `--rtmp-port`, `--srt-port`, `--webrtc-port`, `--lang`); `-y` asks nothing. Without whiptail it falls back to plain questions.

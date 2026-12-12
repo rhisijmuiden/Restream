@@ -20,6 +20,7 @@ import { Users } from './pages/Users';
 import { Account } from './pages/Account';
 import { Settings } from './pages/Settings';
 import { Integrations } from './pages/Integrations';
+import { WordPress } from './pages/WordPress';
 import { Updates } from './pages/Updates';
 import { Audit } from './pages/Audit';
 import { Mail } from './pages/Mail';
@@ -84,6 +85,7 @@ export function App() {
         <Route path="analytics" element={<Analytics />} />
         <Route path="chat" element={<Chat />} />
         <Route path="health" element={<Health />} />
+        <Route path="wordpress" element={<WordPress />} />
         <Route path="account" element={<Account />} />
         <Route path="admin/users" element={admin(<Users />)} />
         <Route path="admin/mail" element={admin(<Mail />)} />

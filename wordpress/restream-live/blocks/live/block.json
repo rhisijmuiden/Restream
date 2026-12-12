@@ -1,0 +1,24 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "restream/live",
+	"title": "Restream Live",
+	"category": "embed",
+	"icon": "video-alt3",
+	"description": "Shows the live stream as soon as you go live in Restream, and hides it again when you stop.",
+	"keywords": [ "live", "stream", "video", "restream" ],
+	"textdomain": "restream-live",
+	"attributes": {
+		"stream": { "type": "string", "default": "" },
+		"offline": { "type": "string", "default": "" },
+		"message": { "type": "string", "default": "" },
+		"image": { "type": "string", "default": "" },
+		"autoplay": { "type": "string", "default": "" }
+	},
+	"supports": {
+		"html": false,
+		"align": [ "wide", "full" ],
+		"spacing": { "margin": true }
+	},
+	"editorScript": "file:./editor.js"
+}
