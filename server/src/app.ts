@@ -20,6 +20,7 @@ import { settingsRoutes } from './routes/settings.js';
 import { streamRoutes } from './routes/streams.js';
 import { mediaRoutes, PlaybackCache } from './routes/media.js';
 import { embedRoutes } from './routes/embed.js';
+import { wordpressRoutes } from './routes/wordpress.js';
 import { recordingRoutes } from './routes/recordings.js';
 import { accountRoutes } from './routes/accounts.js';
 import { eventRoutes } from './routes/events.js';
@@ -120,7 +121,8 @@ export async function buildApp(sql: Sql, opts: { logger?: boolean; background?: 
   app.decorate('live', live);
   await app.register(streamRoutes, { sql, media, playback, provisioner });
   await app.register(mediaRoutes, { sql, playback, media });
-  await app.register(embedRoutes, { sql, playback });
+  await app.register(embedRoutes, { sql, playback, media });
+  await app.register(wordpressRoutes, { sql });
   await app.register(recordingRoutes, { sql, media });
   await app.register(accountRoutes, { sql });
   await app.register(eventRoutes, { sql, scheduler, provisioner });

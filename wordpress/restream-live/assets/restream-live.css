@@ -1,0 +1,84 @@
+/* Restream Live. Override --restream-live-* on .restream-live to match your theme. */
+.restream-live {
+	--restream-live-radius: 12px;
+	--restream-live-bg: #070a12;
+	--restream-live-fg: #e6edf5;
+	--restream-live-muted: #8b98a9;
+	--restream-live-accent: #2ee6d6;
+	position: relative;
+	width: 100%;
+	margin-block: 1.5em;
+}
+.restream-live[hidden],
+.restream-live-when[hidden],
+.restream-live [hidden] { display: none !important; }
+
+.restream-live__frame,
+.restream-live__offline {
+	position: relative;
+	width: 100%;
+	aspect-ratio: 16 / 9;
+	border-radius: var(--restream-live-radius);
+	overflow: hidden;
+	background: var(--restream-live-bg);
+}
+.restream-live__frame iframe {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	border: 0;
+	animation: restream-live-in .4s ease-out both;
+}
+.restream-live__image {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+.restream-live__message {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 1em;
+	height: 100%;
+	padding: 1.5em 2em;
+	box-sizing: border-box;
+	text-align: center;
+	color: var(--restream-live-fg);
+	background:
+		radial-gradient(120% 90% at 50% 120%, color-mix(in srgb, var(--restream-live-accent) 14%, transparent), transparent 60%),
+		var(--restream-live-bg);
+	font-size: clamp(.9rem, 1.6vw, 1.1rem);
+	line-height: 1.5;
+}
+.restream-live__text { max-width: 36em; }
+.restream-live__text > :first-child { margin-top: 0; }
+.restream-live__text > :last-child { margin-bottom: 0; }
+.restream-live__dot {
+	width: .75em;
+	height: .75em;
+	border-radius: 50%;
+	background: var(--restream-live-muted);
+	box-shadow: 0 0 0 .35em color-mix(in srgb, var(--restream-live-muted) 20%, transparent);
+}
+.restream-live__sr {
+	position: absolute !important;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	white-space: nowrap;
+	border: 0;
+}
+.restream-live-notice {
+	padding: .75em 1em;
+	border: 1px dashed currentColor;
+	border-radius: 8px;
+	opacity: .75;
+}
+@keyframes restream-live-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .restream-live__frame iframe { animation: none; } }

@@ -1,0 +1,194 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: nl_NL\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "That is not a Restream embed link or playback ID. Copy the embed link from Restream (Streams, Embed)."
+msgstr "Dat is geen embedlink of playback-ID van Restream. Kopieer de embedlink in Restream (Streams & keys, Insluiten op een website)."
+
+msgid "The live stream has started."
+msgstr "De livestream is begonnen."
+
+msgid "The live stream has ended."
+msgstr "De livestream is afgelopen."
+
+msgid "We are not live right now. The stream appears here by itself as soon as we go live."
+msgstr "We zijn nu niet live. De stream verschijnt hier vanzelf zodra we live gaan."
+
+msgid "Restream Live: no stream set. Choose one under Settings, Restream Live, or add stream=\"…\" with the embed link."
+msgstr "Restream Live: geen stream ingesteld. Kies er een onder Instellingen, Restream Live, of voeg stream=\"…\" met de embedlink toe."
+
+msgid "Live stream"
+msgstr "Livestream"
+
+msgid "Restream Live"
+msgstr "Restream Live"
+
+msgid "Shows the live stream as soon as you go live in Restream, and hides it again when you stop."
+msgstr "Toont de livestream zodra je in Restream live gaat, en haalt hem weer weg als je stopt."
+
+msgid "Stream"
+msgstr "Stream"
+
+msgid "Paste the embed link from Restream (Streams, Embed). Leave empty for the stream from the plugin settings."
+msgstr "Plak de embedlink uit Restream (Streams & keys, Insluiten op een website). Laat leeg voor de stream uit de plugininstellingen."
+
+msgid "When not live"
+msgstr "Als je niet live bent"
+
+msgid "As in the settings"
+msgstr "Zoals in de instellingen"
+
+msgid "Show a message"
+msgstr "Een bericht tonen"
+
+msgid "Show an image"
+msgstr "Een afbeelding tonen"
+
+msgid "Show nothing"
+msgstr "Niets tonen"
+
+msgid "Message"
+msgstr "Bericht"
+
+msgid "Image address"
+msgstr "Adres van de afbeelding"
+
+msgid "Start playing by itself (muted)"
+msgstr "Vanzelf afspelen (zonder geluid)"
+
+msgid "On"
+msgstr "Aan"
+
+msgid "Off"
+msgstr "Uit"
+
+msgid "The live stream appears here on your site while you are live."
+msgstr "De livestream verschijnt hier op je site zolang je live bent."
+
+msgid "Stream from the plugin settings"
+msgstr "Stream uit de plugininstellingen"
+
+msgid "No stream set yet. Paste an embed link in the block settings or under Settings, Restream Live."
+msgstr "Nog geen stream ingesteld. Plak een embedlink in de blokinstellingen of onder Instellingen, Restream Live."
+
+msgid "Settings"
+msgstr "Instellingen"
+
+msgid "You are not allowed to do this."
+msgstr "Je mag dit niet doen."
+
+msgid "Fill in the Restream address and a stream first, then save."
+msgstr "Vul eerst het Restream-adres en een stream in en sla op."
+
+msgid "Could not reach Restream: %s"
+msgstr "Restream is niet bereikbaar: %s"
+
+msgid "Restream answers, but does not know this stream, or its hotlink and embed are switched off."
+msgstr "Restream antwoordt, maar kent deze stream niet, of hotlink en insluiten staan uit."
+
+msgid "This stream only plays with a signed link. Create one in Restream (Streams, Embed, Create link) and paste it as the stream."
+msgstr "Deze stream speelt alleen af met een ondertekende link. Maak er een in Restream (Streams & keys, Insluiten op een website, Link maken) en plak die als stream."
+
+msgid "Unexpected answer from Restream (HTTP %d). Is the address right?"
+msgstr "Onverwacht antwoord van Restream (HTTP %d). Klopt het adres?"
+
+msgid "Connected. \"%s\" is live right now."
+msgstr "Verbonden. \"%s\" is nu live."
+
+msgid "Connected. \"%s\" is not live now; the player appears by itself when it is."
+msgstr "Verbonden. \"%s\" is nu niet live; de speler verschijnt vanzelf zodra dat wel zo is."
+
+msgid "Shows your live stream on this site the moment you go live, and takes it away again when the stream ends. Visitors do not need to reload the page."
+msgstr "Toont je livestream op deze site op het moment dat je live gaat, en haalt hem weer weg als de stream stopt. Bezoekers hoeven de pagina niet te herladen."
+
+msgid "Restream address"
+msgstr "Restream-adres"
+
+msgid "Filled in already when you downloaded the plugin from your Restream."
+msgstr "Al ingevuld als je de plugin uit je eigen Restream hebt gedownload."
+
+msgid "Paste the embed link from Restream (Streams, Embed), or the playback ID. For a stream that only plays with a signed link, paste that link."
+msgstr "Plak de embedlink uit Restream (Streams & keys, Insluiten op een website) of de playback-ID. Speelt de stream alleen af met een ondertekende link, plak dan die link."
+
+msgid "Leave empty for the standard text. Also used as the description of the image."
+msgstr "Laat leeg voor de standaardtekst. Wordt ook gebruikt als beschrijving van de afbeelding."
+
+msgid "Image"
+msgstr "Afbeelding"
+
+msgid "Choose image"
+msgstr "Afbeelding kiezen"
+
+msgid "Player"
+msgstr "Speler"
+
+msgid "Start playing by itself (muted, visitors can turn the sound on)"
+msgstr "Vanzelf afspelen (zonder geluid, bezoekers kunnen het geluid aanzetten)"
+
+msgid "Show the stream name in the player"
+msgstr "Naam van de stream in de speler tonen"
+
+msgid "Low latency (WebRTC, about one second behind)"
+msgstr "Lage vertraging (WebRTC, ongeveer een seconde achter)"
+
+msgid "Check every"
+msgstr "Controleren elke"
+
+msgid "seconds"
+msgstr "seconden"
+
+msgid "How quickly the player appears after you go live. Pages that are not visible do not check."
+msgstr "Zo snel verschijnt de speler nadat je live gaat. Pagina's die niet zichtbaar zijn, controleren niet."
+
+msgid "Test the connection"
+msgstr "Verbinding testen"
+
+msgid "Checking…"
+msgstr "Bezig met controleren…"
+
+msgid "Test now"
+msgstr "Nu testen"
+
+msgid "Putting the stream on a page"
+msgstr "De stream op een pagina zetten"
+
+msgid "In the block editor, add the \"Restream Live\" block. Anywhere else, use a shortcode:"
+msgstr "Voeg in de blokeditor het blok \"Restream Live\" toe. Op andere plekken gebruik je een shortcode:"
+
+msgid "the stream from these settings"
+msgstr "de stream uit deze instellingen"
+
+msgid "another stream, and nothing when it is not live"
+msgstr "een andere stream, en niets als die niet live is"
+
+msgid "We are live!"
+msgstr "We zijn live!"
+
+msgid "content that is only visible while you are live, for example a banner on the home page"
+msgstr "inhoud die alleen zichtbaar is zolang je live bent, bijvoorbeeld een banner op de homepage"
+
+msgid "content that is only visible while you are not live"
+msgstr "inhoud die alleen zichtbaar is zolang je niet live bent"
+
+msgid "Other options for [restream_live]: message=\"…\", image=\"…\", autoplay=\"0\", lowlatency=\"1\", title=\"0\", interval=\"10\"."
+msgstr "Meer opties voor [restream_live]: message=\"…\", image=\"…\", autoplay=\"0\", lowlatency=\"1\", title=\"0\", interval=\"10\"."
+
+msgid "Shows your Restream live stream on your site the moment you go live, and hides it again when the stream ends."
+msgstr "Toont je Restream-livestream op je site op het moment dat je live gaat, en verbergt hem weer als de stream stopt."
+
+msgid "Restream did not publish a checksum for this update."
+msgstr "Restream heeft geen controlegetal voor deze update gepubliceerd."
+
+msgid "The downloaded update does not match the checksum from Restream. Try again."
+msgstr "De gedownloade update komt niet overeen met het controlegetal van Restream. Probeer het opnieuw."
+
+msgid "Shows your Restream live stream on your site the moment you go live, and hides it again when the stream ends. Shortcode [restream_live] and a \"Restream Live\" block."
+msgstr "Toont je Restream-livestream op je site op het moment dat je live gaat, en verbergt hem weer als de stream stopt. Shortcode [restream_live] en een blok \"Restream Live\"."
+
+msgid "Updates of Restream Live only install over HTTPS."
+msgstr "Updates van Restream Live worden alleen via HTTPS geïnstalleerd."
+
+msgid "This address does not use HTTPS: the plugin works, but cannot update itself. Give Restream a domain with HTTPS to get updates."
+msgstr "Dit adres gebruikt geen HTTPS: de plugin werkt, maar kan zichzelf niet bijwerken. Geef Restream een domein met HTTPS om updates te krijgen."

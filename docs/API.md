@@ -74,6 +74,12 @@ curl -X POST https://restream.example.com/api/streams/$STREAM/live \
   -d '{"live":true}'
 ```
 
+## Is the stream live? (public)
+
+`GET /embed/<playbackId>/status` needs no key and may be called from any website (CORS `*`, cached for 5 seconds). It answers `{"live":true,"since":"2026-12-12T19:00:03.000Z","title":"Studio"}` while the main feed comes in, and `{"live":false,"since":null,…}` otherwise. A stream whose embed requires a signed link only answers with `?token=<token>` (else `403`); a stream with hotlink and embed switched off answers `404`. The WordPress plugin uses this to show the player only while you are live.
+
+The plugin itself is served at `/wordpress/restream-live.zip`, with update information at `/wordpress/restream-live.json`.
+
 ## Webhooks
 
 A webhook is a URL that Restream POSTs a JSON message to when something happens. Choose all events or a selection per webhook.

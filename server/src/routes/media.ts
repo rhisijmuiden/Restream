@@ -23,6 +23,9 @@ const hookBody = z.object({
 });
 
 export interface PlaybackInfo {
+  /** Stream id and name. */
+  id: string;
+  name: string;
   key: string;
   pid: string;
   allowedDomains: string[];
@@ -37,10 +40,10 @@ export class PlaybackCache {
   async lookup(pid: string): Promise<PlaybackInfo | null> {
     const hit = this.cache.get(pid);
     if (hit && Date.now() - hit.at < 5000) return hit.info;
-    const [s] = await this.sql<{ ingest_key_enc: string; playback_enabled: boolean; enabled: boolean; allowed_domains: string[]; require_token: boolean; token_secret: string }[]>`
-      SELECT ingest_key_enc, playback_enabled, enabled, allowed_domains, require_token, token_secret FROM streams WHERE playback_id = ${pid}`;
+    const [s] = await this.sql<{ id: string; name: string; ingest_key_enc: string; playback_enabled: boolean; enabled: boolean; allowed_domains: string[]; require_token: boolean; token_secret: string }[]>`
+      SELECT id, name, ingest_key_enc, playback_enabled, enabled, allowed_domains, require_token, token_secret FROM streams WHERE playback_id = ${pid}`;
     const info = s && s.enabled && s.playback_enabled
-      ? { key: decrypt(s.ingest_key_enc), pid, allowedDomains: s.allowed_domains, requireToken: s.require_token, tokenSecret: s.token_secret }
+      ? { id: s.id, name: s.name, key: decrypt(s.ingest_key_enc), pid, allowedDomains: s.allowed_domains, requireToken: s.require_token, tokenSecret: s.token_secret }
       : null;
     if (this.cache.size > 1000) this.cache.clear();
     this.cache.set(pid, { info, at: Date.now() });
