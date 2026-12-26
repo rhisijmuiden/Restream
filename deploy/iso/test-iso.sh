@@ -17,7 +17,7 @@ QEMU_PID=""
 LOOP=""
 cleanup() {
   [[ -n "$QEMU_PID" ]] && kill "$QEMU_PID" 2>/dev/null || true
-  mountpoint -q "$DIR/mnt" && umount "$DIR/mnt"
+  mountpoint -q "$DIR/mnt" && umount -R "$DIR/mnt"
   [[ -n "$LOOP" ]] && losetup -d "$LOOP" 2>/dev/null || true
   rm -rf "$DIR"
 }
@@ -108,13 +108,17 @@ M="$DIR/mnt"
 echo "Sign-in details (test machine only):"; cat "$M/root/restream-credentials.txt"
 [[ $(wc -l < "$M/root/restream-credentials.txt") -eq 3 ]] || { echo "expected exactly URL, username and password"; exit 1; }
 grep -q 'ci@restream.local' "$M/root/restream-credentials.txt"
-test ! -e "$M/etc/restream/firstboot-pending"
-test ! -e "$M/usr/local/sbin/restream-iso-install"
-test ! -e "$M/etc/systemd/system/restream-iso-installer.service"
-test -s "$M/etc/machine-id"
-test -f "$M/etc/systemd/network/20-restream.network"
-test -f "$M/boot/efi/EFI/BOOT/BOOTX64.EFI"
-grep -q '^root:\$' "$M/etc/shadow"
-[[ "$(stat -c %a "$M/var/log/restream-iso-install.log")" == 600 ]]
-compgen -G "$M/etc/ssh/ssh_host_*_key" >/dev/null || { echo "no SSH host keys were made"; exit 1; }
+check() { local what=$1; shift; if "$@"; then echo "ok: $what"; else echo "FAILED: $what"; exit 1; fi; }
+check "first start finished" test ! -e "$M/etc/restream/firstboot-pending"
+check "installer removed" test ! -e "$M/usr/local/sbin/restream-iso-install"
+check "installer unit removed" test ! -e "$M/etc/systemd/system/restream-iso-installer.service"
+check "machine-id made" test -s "$M/etc/machine-id"
+check "network configured" test -f "$M/etc/systemd/network/20-restream.network"
+check "root password set" grep -q '^root:\$' "$M/etc/shadow"
+check "install log is root-only" test "$(stat -c %a "$M/var/log/restream-iso-install.log")" = 600
+check "SSH host keys made" compgen -G "$M/etc/ssh/ssh_host_*_key"
+check "own snakeoil key" test -s "$M/etc/ssl/private/ssl-cert-snakeoil.key"
+mount -o ro "${LOOP}p2" "$M/boot/efi"
+check "UEFI fallback loader" test -f "$M/boot/efi/EFI/BOOT/BOOTX64.EFI"
+umount "$M/boot/efi"
 echo "Appliance ISO installs, boots with BIOS and UEFI and sets itself up."
