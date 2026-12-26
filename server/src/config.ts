@@ -34,6 +34,10 @@ export const config = {
   /** Directory the updater writes status and log to (read-only for the app). */
   updateStatusDir: process.env.UPDATE_STATUS_DIR ?? '/var/lib/restream-updater',
   updaterEnabled: bool(process.env.UPDATER_ENABLED, false),
+  /** Root helper for OS packages, security scan and firewall (deploy/ops/restream-ops.mjs), same request pattern. */
+  opsEnabled: bool(process.env.OPS_ENABLED, false),
+  opsRequestDir: process.env.OPS_REQUEST_DIR ?? '/var/lib/restream/ops-request',
+  opsStatusDir: process.env.OPS_STATUS_DIR ?? '/var/lib/restream-ops',
   githubRepo: process.env.GITHUB_REPO ?? 'rhisijmuiden/restream',
   webDist: process.env.WEB_DIST ?? path.join(appDir, 'web', 'dist'),
   logLevel: process.env.LOG_LEVEL ?? 'info',
@@ -49,6 +53,7 @@ export const config = {
     /** Public ingest ports, shown in the console. */
     rtmpPort: Number(process.env.RTMP_PORT ?? 1935),
     srtPort: Number(process.env.SRT_PORT ?? 8890),
+    webrtcPort: Number(process.env.WEBRTC_PORT ?? 8189),
     pollMs: Number(process.env.MEDIA_POLL_MS ?? 2000),
   },
   webhooks: {

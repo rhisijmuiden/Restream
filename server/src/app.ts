@@ -16,6 +16,7 @@ import { authRoutes } from './routes/auth.js';
 import { ssoRoutes } from './routes/sso.js';
 import { userRoutes } from './routes/users.js';
 import { systemRoutes } from './routes/system.js';
+import { opsRoutes } from './routes/ops.js';
 import { settingsRoutes } from './routes/settings.js';
 import { streamRoutes } from './routes/streams.js';
 import { mediaRoutes, PlaybackCache } from './routes/media.js';
@@ -106,6 +107,7 @@ export async function buildApp(sql: Sql, opts: { logger?: boolean; background?: 
   await app.register(ssoRoutes, { sql });
   await app.register(userRoutes, { sql });
   await app.register(systemRoutes, { sql });
+  await app.register(opsRoutes, { sql });
   await app.register(settingsRoutes, { sql });
 
   const media = new MediaSupervisor(sql, app.log);

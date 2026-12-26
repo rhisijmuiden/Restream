@@ -7,6 +7,10 @@
  *   backup [--full]            make a backup now (incremental when a chain exists, unless --full)
  *   backups                    list the backups on the remote location
  *   restore --id <id> --yes    restore a backup (replaces the database and files)
+ *   firewall-enable            turn on the Restream firewall with the saved (or default) settings, no rollback timer
+ *   firewall-disable           turn the Restream firewall off
+ * The firewall commands must run as root (restream-cli does that for them): only a request file owned by root
+ * may skip the 60-second rollback timer that protects changes made in the console.
  */
 import { parseArgs } from 'node:util';
 import { createDb } from './db.js';
@@ -14,6 +18,9 @@ import { migrate } from './migrate.js';
 import { generatePassword } from './lib/crypto.js';
 import { hashPassword, passwordProblem } from './lib/password.js';
 import { BackupService } from './backup/service.js';
+import { config } from './config.js';
+import { getSettings, setSettings } from './lib/settings.js';
+import { opsBusy, requestOps, waitForOps } from './lib/ops.js';
 import type { FastifyBaseLogger } from 'fastify';
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -107,8 +114,25 @@ try {
       if (j?.status !== 'success') throw new Error(j?.error ?? 'failed');
       break;
     }
+    case 'firewall-enable':
+    case 'firewall-disable': {
+      if (!config.opsEnabled) throw new Error('the ops helper is not enabled (OPS_ENABLED in restream.env)');
+      if (process.getuid?.() !== 0) throw new Error('run this as root');
+      if (opsBusy()) throw new Error('another system action is running; try again in a moment');
+      const enable = cmd === 'firewall-enable';
+      const firewall = { ...(await getSettings(sql)).firewall, enabled: enable };
+      await setSettings(sql, { firewall });
+      const id = enable
+        ? requestOps('firewall-apply', { config: firewall, noRollback: true }, 'restream-cli')
+        : requestOps('firewall-disable', {}, 'restream-cli');
+      const st = await waitForOps(id, 120_000, 500);
+      if (!st) throw new Error('the ops helper did not answer (is restream-ops.path running?)');
+      if (st.state !== 'success') throw new Error(st.message || 'failed');
+      console.log(enable ? 'Restream firewall on' : 'Restream firewall off');
+      break;
+    }
     default:
-      console.log('usage: restream-cli <create-admin|reset-password|reset-2fa|migrate|backup|backups|restore> [--email ...] [--password ...] [--full] [--id ... --yes]');
+      console.log('usage: restream-cli <create-admin|reset-password|reset-2fa|migrate|backup|backups|restore|firewall-enable|firewall-disable> [--email ...] [--password ...] [--full] [--id ... --yes]');
       process.exitCode = cmd ? 2 : 0;
   }
 } catch (err) {

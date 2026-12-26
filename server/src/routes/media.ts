@@ -5,6 +5,7 @@ import type { Sql } from '../db.js';
 import { config } from '../config.js';
 import { decrypt, sha256 } from '../lib/crypto.js';
 import { requireAuth } from '../lib/guards.js';
+import { ingestAllowed } from '../lib/firewall.js';
 import { headerHost, hostAllowed, verifyPlaybackToken } from '../lib/playback.js';
 import type { MediaSupervisor } from '../media/supervisor.js';
 
@@ -68,6 +69,11 @@ export async function mediaRoutes(app: FastifyInstance, { sql, playback, media }
     if (b.action === 'publish') {
       const m = /^live\/([A-Za-z0-9]{16,64})$/.exec(b.path);
       if (!m || !['rtmp', 'srt'].includes(b.protocol)) return reply.status(401).send({ ok: false });
+      // Firewall › trusted sources: checked here too, so it also works where nftables is not available.
+      if (!(await ingestAllowed(sql, b.protocol, b.ip))) {
+        req.log.info({ ip: b.ip, protocol: b.protocol }, 'ingest refused: source not trusted');
+        return reply.status(401).send({ ok: false });
+      }
       // The main key or the backup key of a stream.
       const h = sha256(m[1]);
       const [s] = await sql<{ id: string; enabled: boolean; backup: boolean }[]>`
@@ -80,6 +86,8 @@ export async function mediaRoutes(app: FastifyInstance, { sql, playback, media }
       return { ok: true };
     }
     if (b.action === 'read' && loopback.has(b.ip)) return { ok: true };
+    // MediaMTX 1.23 deprecates authHTTPExclude: its control API and metrics are asked here too (local only).
+    if ((b.action === 'api' || b.action === 'metrics') && loopback.has(b.ip)) return { ok: true };
     return reply.status(401).send({ ok: false });
   });
 
