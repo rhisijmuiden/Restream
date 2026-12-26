@@ -45,6 +45,7 @@ export function generateRuleset(config, ports) {
 
   /** Declares a named interval set per family for a list; returns { v4: name|null, v6: name|null }. */
   function set(base, cidrs) {
+    if (named.has(base)) return named.get(base);
     const { v4, v6 } = splitFamilies(cidrs);
     const out = { v4: null, v6: null, empty: v4.length === 0 && v6.length === 0 };
     for (const [fam, items, type] of [['v4', v4, 'ipv4_addr'], ['v6', v6, 'ipv6_addr']]) {
@@ -78,6 +79,17 @@ export function generateRuleset(config, ports) {
     if (s.v4) rules.push(`    ip saddr @${s.v4} counter drop`);
     if (s.v6) rules.push(`    ip6 saddr @${s.v6} counter drop`);
   }
+  // Source limits of SSH and the console hold for connections that are already open too: otherwise a console that
+  // locked itself out could still confirm over its open keep-alive/HTTP/2 connection, and the rollback timer would
+  // never step in. Only when sources are set (an empty list means everyone).
+  const ssh = portExpr(ports.ssh);
+  const web = `tcp dport { ${ports.http}, ${ports.https} }`;
+  for (const [base, cidrs, match] of [['ssh', config.ssh.sources, `tcp dport ${ssh}`], ['web', config.web.sources, web]]) {
+    if (!cidrs.length) continue;
+    const s = set(base, cidrs);
+    rules.push(s.v4 ? `    ip saddr != @${s.v4} ${match} counter drop` : `    meta nfproto ipv4 ${match} counter drop`);
+    rules.push(s.v6 ? `    ip6 saddr != @${s.v6} ${match} counter drop` : `    meta nfproto ipv6 ${match} counter drop`);
+  }
   rules.push('    ct state established,related accept');
   rules.push('    ct state invalid drop');
 
@@ -101,7 +113,6 @@ export function generateRuleset(config, ports) {
   });
 
   // SSH: optional brute-force limit (new connections per source address), then the allowed sources.
-  const ssh = portExpr(ports.ssh);
   if (config.ssh.bruteForceProtection) {
     sets.push('  set ssh_flood_v4 {\n    type ipv4_addr\n    size 65535\n    flags dynamic,timeout\n    timeout 1m\n  }');
     sets.push('  set ssh_flood_v6 {\n    type ipv6_addr\n    size 65535\n    flags dynamic,timeout\n    timeout 1m\n  }');
@@ -111,7 +122,7 @@ export function generateRuleset(config, ports) {
   fromSources('ssh', config.ssh.sources, `tcp dport ${ssh}`);
 
   // Web console and playback (80 for Let's Encrypt and the redirect, 443).
-  fromSources('web', config.web.sources, `tcp dport { ${ports.http}, ${ports.https} }`);
+  fromSources('web', config.web.sources, web);
 
   // Ingest: from anywhere, or only from trusted sources (nothing when the trusted list is empty).
   const trustedSet = trusted.length ? set('trusted', trusted) : null;
@@ -153,4 +164,27 @@ export function generateRuleset(config, ports) {
 /** Script that removes the Restream table (and is harmless when it does not exist). */
 export function deleteScript() {
   return `table inet ${TABLE}\ndelete table inet ${TABLE}\n`;
+}
+
+/**
+ * Commands that turn ufw or firewalld off or on again:
+ * - `stop`: for the waiting time of an apply only (rules gone, unit still enabled: a reboot brings it back);
+ * - `disable`: for good (after a confirmation, or from the shell without timer);
+ * - `start`: undoes either.
+ */
+export function otherFirewallCommands(name, mode) {
+  const table = {
+    ufw: {
+      stop: [['systemctl', ['stop', 'ufw']]],
+      disable: [['ufw', ['--force', 'disable']]],
+      // ufw.service loads the rules again after a stop; `ufw enable` also sets ENABLED=yes after a disable.
+      start: [['systemctl', ['start', 'ufw']], ['ufw', ['--force', 'enable']]],
+    },
+    firewalld: {
+      stop: [['systemctl', ['stop', 'firewalld']]],
+      disable: [['systemctl', ['disable', '--now', 'firewalld']]],
+      start: [['systemctl', ['enable', '--now', 'firewalld']]],
+    },
+  };
+  return table[name]?.[mode] ?? [];
 }

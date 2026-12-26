@@ -406,7 +406,8 @@
     "system_upgrade_failed": "Het bijwerken van de systeempakketten is mislukt, dus Restream is niet bijgewerkt. Bekijk de log op het tabblad Systeem.",
     "firewall_unsupported": "Deze server kan de firewall niet draaien (nftables is niet beschikbaar).",
     "not_loaded_yet": "De firewallregels worden nog geladen.",
-    "confirm_required": "Bevestig eerst de herstart."
+    "confirm_required": "Bevestig eerst de herstart.",
+    "trusted_empty": "‘Alleen vertrouwde servers’ heeft minstens één vertrouwde server nodig: anders wordt elke encoder geweigerd zodra je opslaat."
   },
   "time": {
     "seconds": "{{n}}s",
@@ -2069,7 +2070,6 @@
     "ingestLabel": "Wie mag {{protocol}} sturen",
     "ingestAny": "Iedereen met een geldige streamkey",
     "ingestTrusted": "Alleen vertrouwde servers",
-    "ingestNoTrusted": "Nog geen vertrouwde servers: zo kan niemand een stream sturen.",
     "address": "IP-adres of bereik",
     "addressHint": "Een IPv4- of IPv6-adres, of een bereik zoals 203.0.113.0/24.",
     "note": "Notitie",
@@ -2144,6 +2144,10 @@
     "err_duplicate": "Dit adres staat al in de lijst.",
     "sourcePlaceholder": "IP of bereik, bijv. 10.0.0.0/8",
     "neverRanTitle": "Status van de firewall nog onbekend",
-    "neverRan": "De systeemhelper heeft nog niets over de firewall gemeld. Dat doet hij na zijn eerste taak, bijvoorbeeld als je de regels toepast."
+    "neverRan": "De systeemhelper heeft nog niets over de firewall gemeld. Dat doet hij na zijn eerste taak, bijvoorbeeld als je de regels toepast.",
+    "err_trusted_empty": "Voeg eerst een vertrouwde server toe: met een lege lijst wordt elke encoder geweigerd zodra je opslaat.",
+    "ingestImmediate": "Geldt direct na opslaan, ook als de firewall uit staat: Restream weigert zelf streams vanaf andere adressen.",
+    "sshCheckTitle": "Controleer je eigen adres",
+    "sshCheck": "Staat jouw huidige IP {{ip}} in deze lijst? De console ziet niet welk adres je SSH-client gebruikt; staat het er niet in, dan wordt de volgende SSH-login vanaf daar geweigerd."
   }
 }

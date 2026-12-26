@@ -172,8 +172,9 @@ small root helper (`restream-ops.path` → `restream-ops.service`, code in `depl
   **trusted sources** (your encoders' addresses), whether WebRTC viewers can connect, blocked addresses and your
   own allow/deny rules. Applying starts a 60-second safety timer: when the console cannot confirm the change (you
   locked yourself out), the previous rules come back by themselves. Trusted sources are also checked by Restream
-  itself, so they work where nftables is not allowed. Turning the firewall on turns an active ufw or firewalld off
-  (and back on when you turn it off).
+  itself, so they work where nftables is not allowed. Turning the firewall on stops an active ufw or firewalld
+  (disabled for good only once you confirm, so a reboot within the 60 seconds brings it back; on again when you turn
+  the Restream firewall off).
 - From the shell: `restream-cli firewall-enable` and `restream-cli firewall-disable` (no safety timer). If you lock
   yourself out, use the Proxmox console or your provider's console and run `restream-cli firewall-disable`, or
   `nft delete table inet restream`.

@@ -175,8 +175,9 @@ uitvoert.
   **vertrouwde bronnen** (de adressen van je encoders), of WebRTC-kijkers kunnen verbinden, geblokkeerde adressen en
   eigen regels (toestaan/weigeren). Toepassen start een veiligheidstimer van 60 seconden: kan de console de wijziging
   niet bevestigen (je hebt jezelf buitengesloten), dan komen de vorige regels vanzelf terug. Vertrouwde bronnen
-  controleert Restream ook zelf, dus ze werken ook waar nftables niet mag. Bij het aanzetten gaat een actieve ufw
-  of firewalld uit (en weer aan als je de Restream-firewall uitzet).
+  controleert Restream ook zelf, dus ze werken ook waar nftables niet mag. Bij het aanzetten stopt een actieve ufw
+  of firewalld (pas na je bevestiging definitief uit, dus een herstart binnen de 60 seconden brengt hem terug; weer
+  aan als je de Restream-firewall uitzet).
 - Vanuit de shell: `restream-cli firewall-enable` en `restream-cli firewall-disable` (zonder veiligheidstimer).
   Buitengesloten? Gebruik de console van Proxmox of je provider en draai `restream-cli firewall-disable`, of
   `nft delete table inet restream`.

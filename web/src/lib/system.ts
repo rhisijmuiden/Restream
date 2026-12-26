@@ -200,6 +200,8 @@ export function validateFirewall(c: FirewallConfig, p: FirewallPorts) {
   };
   list('ssh.sources', c.ssh.sources);
   list('web.sources', c.web.sources);
+  // Mirrors the server (400 trusted_empty): trusted-only with nobody trusted would refuse every encoder on save.
+  for (const proto of ['rtmp', 'srt'] as const) if (c.ingest[proto] === 'trusted' && c.trusted.length === 0) issues[`ingest.${proto}`] = 'trusted_empty';
   if (c.trusted.length > LIMITS.entries) issues.trusted = 'too_many';
   c.trusted.forEach((t, i) => {
     if (!t.name.trim()) issues[`trusted.${i}.name`] = 'required';

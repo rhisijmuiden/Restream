@@ -155,13 +155,16 @@ Ports used by the system itself (SSH, 80, 443, RTMP/SRT/WebRTC ports) cannot be 
 
 ### GET /api/firewall
 `{ "config": <config>, "ports": { "ssh": [22], "http": 80, "https": 443, "rtmp": 1935, "srt": 8890, "webrtc": 8189 }, "clientIp": "198.51.100.7" }`
-`clientIp` is the admin's own address as the server sees it (for the lock-out warning).
+`clientIp` is the admin's own address as the server sees it (for the lock-out warning, and for a hint when it is not
+in `ssh.sources`: the console cannot know the SSH client's address).
 
 ### PUT /api/firewall
 Body: full config without `enabled` (`enabled` may be sent and is ignored). Saves only; nothing changes on the
 machine until `apply`. Returns `{ "config": <config> }`.
 400 `invalid_config` with `{ error, issues: [{ path, message }] }` on validation errors; `path` is dotted, e.g.
 `trusted.0.cidr`. 400 `port_reserved` with `detail: "<port>"` (the system port the deny rule would cover).
+400 `trusted_empty` when `ingest.rtmp` or `ingest.srt` is `trusted` while `trusted` is empty: the auth hook applies
+trusted-only ingest as soon as it is saved (also with the firewall off), so that would refuse every encoder.
 `ports.ssh` comes from the helper (`firewall.json`); it is `[22]` until the helper ran once.
 
 ### POST /api/firewall/apply
@@ -201,17 +204,23 @@ Keeps the applied ruleset (makes it persistent for boot: `/etc/restream-firewall
 
 Hashes are sha256 over the canonical JSON (keys sorted at every level) of the config **without `enabled`**, so
 compare them only while `active`. Rollback restores the last confirmed ruleset (or no Restream table) and turns a
-ufw/firewalld that the apply turned off on again.
+ufw/firewalld that the apply turned off on again. Until the confirmation that ufw/firewalld is only stopped
+(`systemctl stop ufw|firewalld`: its rules are gone, the unit stays enabled), so a reboot or crash within the waiting
+time brings it back together with the last confirmed Restream rules (the pending state lives in `/run`). The
+confirmation disables it for good (`ufw --force disable`, `systemctl disable --now firewalld`); the shell path
+(`--stdin`, no timer) does that right away. `otherFirewall` counts ufw only while `ufw.service` is active.
 
 ### Ruleset (deploy/ops/lib/firewall.mjs)
 Order in `chain input` (policy drop): loopback → blocked (drop, before established, so open connections are cut too)
-→ established/related → invalid drop → ICMPv6 neighbour discovery and packet-too-big plus DHCPv6 replies (always,
+→ SSH and 80/443 from sources outside `ssh.sources` / `web.sources` (drop, only when the list is not empty; a family
+without entries is closed on that port) → established/related → invalid drop → ICMPv6 neighbour discovery and packet-too-big plus DHCPv6 replies (always,
 IPv6 breaks without them) → ICMP/ICMPv6 echo and errors (when `icmp`, rate limited) → custom deny rules → SSH
 brute-force limit (more than 10 new connections a minute per address) → SSH → 80/443 → RTMP/SRT (any or trusted)
 → WebRTC (udp+tcp) → custom allow rules → `counter name "dropped" drop`. IPv4 and IPv6 use separate named interval
 sets. `restream-cli firewall-enable` / `firewall-disable` (as root) apply without rollback timer: the wrapper runs the app
 as `restream` (`cli.js firewall-enable` saves the setting and prints the request as one line of JSON) and pipes that
-into `node deploy/ops/restream-ops.mjs --stdin`, which only root can start. A request file never skips the timer
+into `node deploy/ops/restream-ops.mjs --stdin`, which only root can start and which accepts only `firewall-apply`
+and `firewall-disable` (anything else exits 2). A request file never skips the timer
 (`params.noRollback` is refused as an unknown field), whoever owns it.
 
 ### Ingest refused by trusted sources

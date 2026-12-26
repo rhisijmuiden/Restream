@@ -3,7 +3,7 @@
 // (see docs/API_CONTRACT_SYSTEM.md). Only node: built-ins, so it works before and after `npm ci`.
 //
 //   restream-ops.mjs [--from-request]   handle $OPS_REQUEST_DIR/request.json
-//   restream-ops.mjs --stdin            handle one request read from stdin, started by root from the shell
+//   restream-ops.mjs --stdin            handle one firewall-apply or firewall-disable read from stdin, started by root
 //                                       (restream-cli firewall-enable/-disable): a firewall is applied at once,
 //                                       without the rollback timer that protects changes made in the console
 //   restream-ops.mjs --rollback <id>    undo firewall apply <id> unless it was confirmed (rollback timer)
@@ -21,7 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MAX_REQUEST_BYTES, ValidationError, parseRequest } from './lib/validate.mjs';
-import { configHash, deleteScript, generateRuleset, TABLE } from './lib/firewall.mjs';
+import { configHash, deleteScript, generateRuleset, otherFirewallCommands, TABLE } from './lib/firewall.mjs';
 import { writeRequestAsUser } from './lib/userfile.mjs';
 import {
   UNATTENDED_FILE, firstVersion, rebootNeeded, parseAptListUpgradable, parseAptSimulate, parseDebsecan, parseOsRelease,
@@ -361,22 +361,30 @@ async function nftScript(script, check = false) {
   }
 }
 
-/** The other firewall that is active now (and would be in the way), if any. */
+/**
+ * The other firewall that is active now (and would be in the way), if any. ufw counts only while its unit runs:
+ * `ufw status` reads ENABLED from ufw.conf, which stays "yes" while it is only stopped for a pending apply.
+ */
 async function otherFirewall() {
-  if ((await has('ufw')) && /^Status: active/m.test((await run('ufw', ['status'], { quiet: true })).out)) return 'ufw';
+  if ((await has('ufw')) && (await run('systemctl', ['is-active', '--quiet', 'ufw'], { quiet: true })).code === 0
+    && /^Status: active/m.test((await run('ufw', ['status'], { quiet: true })).out)) return 'ufw';
   if ((await run('systemctl', ['is-active', '--quiet', 'firewalld'], { quiet: true })).code === 0) return 'firewalld';
   return null;
 }
-async function stopOther(name) {
-  log(`Turning off ${name} (the Restream firewall replaces it).`);
-  if (name === 'ufw') await run('ufw', ['--force', 'disable']);
-  if (name === 'firewalld') await run('systemctl', ['disable', '--now', 'firewalld']);
+/**
+ * Turns the other firewall off. Until a change is confirmed only for now (`systemctl stop`, which removes its
+ * rules but keeps it enabled): a reboot or a crash within the waiting time brings it back by itself, together with
+ * the last confirmed Restream rules. `permanent` (confirm, or the shell without timer) also disables it.
+ */
+async function stopOther(name, permanent) {
+  log(permanent ? `Turning off ${name} for good (the Restream firewall replaces it).` : `Stopping ${name} until the change is confirmed.`);
+  for (const [cmd, args] of otherFirewallCommands(name, permanent ? 'disable' : 'stop')) await run(cmd, args);
 }
+/** Undoes stopOther, stopped for now or disabled for good. */
 async function startOther(name) {
   if (!name) return;
   log(`Turning ${name} on again.`);
-  if (name === 'ufw') await run('ufw', ['--force', 'enable']);
-  if (name === 'firewalld') await run('systemctl', ['enable', '--now', 'firewalld']);
+  for (const [cmd, args] of otherFirewallCommands(name, 'start')) await run(cmd, args);
 }
 
 async function cancelRollbackTimer() {
@@ -428,7 +436,7 @@ async function firewallApply({ config }, { direct = false } = {}) {
   const previous = readJson(FW_PENDING);
   await cancelRollbackTimer();
   const other = await otherFirewall();
-  if (other) await stopOther(other);
+  if (other) await stopOther(other, direct);
   const disabledOther = other ?? previous?.disabledOther ?? null;
 
   status('running', 'load');
@@ -466,6 +474,8 @@ async function persist(script, hash, appliedAt, disabledOther) {
   mkdirSync(FW_ETC, { recursive: true, mode: 0o700 });
   writePrivate(FW_RULESET, script);
   const state = readJson(FW_STATE, {});
+  // Stopped for the waiting time only: now that the change is confirmed, disable it for good.
+  if (disabledOther && !state.disabledOther) await stopOther(disabledOther, true);
   writePrivate(FW_STATE, JSON.stringify({ appliedAt, appliedHash: hash, disabledOther: state.disabledOther ?? disabledOther ?? null }));
   await run('systemctl', ['enable', 'restream-firewall.service'], { quiet: true });
 }
@@ -566,6 +576,8 @@ async function handle(raw, { direct = false, waitMs = 0 } = {}) {
   try {
     if (raw.error) throw new ValidationError('', raw.error);
     req = parseRequest(raw.text);
+    // The shell path exists for restream-cli's firewall commands only; everything else goes through the console.
+    if (direct && !STDIN_ACTIONS.includes(req.action)) throw new ValidationError('action', 'not accepted on stdin');
   } catch (e) {
     current = { id: null, action: null, startedAt: now() };
     resetLog();
@@ -598,6 +610,8 @@ async function handle(raw, { direct = false, waitMs = 0 } = {}) {
     return 1;
   });
 }
+
+const STDIN_ACTIONS = ['firewall-apply', 'firewall-disable'];
 
 async function fromRequest() {
   const raw = takeRequest();

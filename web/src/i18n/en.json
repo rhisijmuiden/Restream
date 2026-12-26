@@ -406,7 +406,8 @@
     "system_upgrade_failed": "Updating the system packages failed, so Restream was not updated. See the log on the System tab.",
     "firewall_unsupported": "This server can’t run the firewall (nftables is not available).",
     "not_loaded_yet": "The firewall rules are still being loaded.",
-    "confirm_required": "Confirm the restart first."
+    "confirm_required": "Confirm the restart first.",
+    "trusted_empty": "“Trusted servers only” needs at least one trusted server: otherwise every encoder is refused as soon as you save."
   },
   "time": {
     "seconds": "{{n}}s",
@@ -2069,7 +2070,6 @@
     "ingestLabel": "Who may send {{protocol}}",
     "ingestAny": "Anyone with a valid stream key",
     "ingestTrusted": "Trusted servers only",
-    "ingestNoTrusted": "No trusted servers yet: nobody can send a stream this way.",
     "address": "IP address or range",
     "addressHint": "An IPv4 or IPv6 address, or a range such as 203.0.113.0/24.",
     "note": "Note",
@@ -2144,6 +2144,10 @@
     "err_duplicate": "This address is already on the list.",
     "sourcePlaceholder": "IP or range, e.g. 10.0.0.0/8",
     "neverRanTitle": "Firewall state not known yet",
-    "neverRan": "The system helper has not reported on the firewall yet. It does so after its first task, for example when you apply the rules."
+    "neverRan": "The system helper has not reported on the firewall yet. It does so after its first task, for example when you apply the rules.",
+    "err_trusted_empty": "Add a trusted server first: with an empty list every encoder is refused as soon as you save.",
+    "ingestImmediate": "Applies right after saving, also while the firewall is off: Restream itself refuses streams from other addresses.",
+    "sshCheckTitle": "Check your own address",
+    "sshCheck": "Is your current IP {{ip}} on this list? The console cannot see which address your SSH client uses; if it is not on the list, the next SSH login from there is refused."
   }
 }

@@ -188,6 +188,11 @@ export async function opsRoutes(app: FastifyInstance, { sql }: { sql: Sql }) {
     }
     const current = (await getSettings(sql)).firewall;
     const next = withIds(parsed.data, current.enabled);
+    // Trusted-only ingest is checked by the auth hook as soon as it is saved (also with the firewall off): with an
+    // empty list that would refuse every encoder at once.
+    if ((next.ingest.rtmp === 'trusted' || next.ingest.srt === 'trusted') && next.trusted.length === 0) {
+      throw new HttpError(400, 'trusted_empty');
+    }
     const ports = firewallPorts();
     for (const r of next.rules) {
       const port = reservedPortConflict(r, ports);

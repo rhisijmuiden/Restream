@@ -10,7 +10,7 @@ import { decrypt, decryptCached, encrypt } from '../src/lib/crypto.js';
 import { getSetting, getSettings, setSettings } from '../src/lib/settings.js';
 // The root helper's pure modules (plain .mjs, no dependencies).
 import { parseCidr, parseRequest, validateFirewallConfig, MAX_REQUEST_BYTES } from '../../deploy/ops/lib/validate.mjs';
-import { configHash, generateRuleset } from '../../deploy/ops/lib/firewall.mjs';
+import { configHash, generateRuleset, otherFirewallCommands } from '../../deploy/ops/lib/firewall.mjs';
 import {
   parseAptListUpgradable, parseAptSimulate, parseDebsecan, parseOsRelease, parseUnattendedConfig, rebootNeeded, unattendedConfig,
 } from '../../deploy/ops/lib/apt.mjs';
@@ -149,6 +149,13 @@ describe('system and firewall API', () => {
     expect(r1.json().issues[0].path).toBe('trusted.0.cidr');
     expect((await admin.req('PUT', '/api/firewall', { ...baseConfig(), surprise: true })).json().error).toBe('invalid_config');
     expect((await admin.req('PUT', '/api/firewall', { ...baseConfig(), rules: [{ name: 'x', action: 'allow', protocol: 'tcp', ports: '20-10', sources: [], enabled: true }] })).json().error).toBe('invalid_config');
+
+    // Trusted-only ingest with nobody trusted would refuse every encoder the moment it is saved.
+    for (const ingest of [{ rtmp: 'trusted', srt: 'any' }, { rtmp: 'any', srt: 'trusted' }]) {
+      const r = await admin.req('PUT', '/api/firewall', { ...baseConfig(), ingest });
+      expect(r.statusCode).toBe(400);
+      expect(r.json().error).toBe('trusted_empty');
+    }
 
     const deny443 = { ...baseConfig(), rules: [{ name: 'No web', action: 'deny', protocol: 'tcp', ports: '400-500', sources: [], enabled: true }] };
     const r2 = await admin.req('PUT', '/api/firewall', deny443);
@@ -344,6 +351,16 @@ describe('restream-cli firewall-enable/-disable (as restream, printing the helpe
       expect(code).toBe(2);
       expect(stderr).toMatch(/request refused: params.noRollback: unknown field/);
       expect(JSON.parse(readFileSync(path.join(config.opsStatusDir, 'status.json'), 'utf8'))).toMatchObject({ state: 'failed', step: 'validate' });
+      // Only the firewall actions of restream-cli are accepted on stdin.
+      for (const action of ['os-upgrade', 'reboot', 'upgrade-all']) {
+        const other = JSON.stringify({ id: uuid(10), action, requestedBy: 'x', requestedAt: '', params: action === 'upgrade-all' ? { channel: 'test' } : {} });
+        let c = 0; let err = '';
+        try {
+          execFileSync(process.execPath, [helper, '--stdin'], { input: other, env: { ...process.env, OPS_STATUS_DIR: config.opsStatusDir }, stdio: 'pipe' });
+        } catch (e) { c = (e as { status: number }).status; err = String((e as { stderr: Buffer }).stderr); }
+        expect(c).toBe(2);
+        expect(err).toMatch(/not accepted on stdin/);
+      }
     } else {
       expect(code).toBe(1);
       expect(stderr).toMatch(/must run as root/);
@@ -503,6 +520,90 @@ describe('nftables ruleset', () => {
     try { execFileSync(bin, ['-c', '-f', probe], { stdio: 'ignore' }); return true; } catch { return false; }
   });
   rmSync(probe, { force: true });
+  it('applies the SSH and console source limits to open connections too (before established is accepted)', () => {
+    const s = generateRuleset(validateFirewallConfig({ ...baseConfig(), web: { sources: ['192.0.2.0/24'] } }), ports);
+    const lines = s.split('\n');
+    const est = lines.indexOf('    ct state established,related accept');
+    expect(lines.indexOf('    ip saddr != @web_v4 tcp dport { 80, 443 } counter drop')).toBeGreaterThan(-1);
+    expect(lines.indexOf('    ip saddr != @web_v4 tcp dport { 80, 443 } counter drop')).toBeLessThan(est);
+    // No IPv6 source given: IPv6 to the console is closed too, not open.
+    expect(lines.indexOf('    meta nfproto ipv6 tcp dport { 80, 443 } counter drop')).toBeLessThan(est);
+    // One set declaration per list, used by the drop and by the accept.
+    expect(s.match(/set web_v4 \{/g)).toHaveLength(1);
+    expect(s).toContain('ip saddr @web_v4 tcp dport { 80, 443 } accept');
+    // config1: SSH limited (v4 and v6 sets), console open to everyone: no pre-filter for 80/443.
+    expect(script).toContain('    ip saddr != @ssh_v4 tcp dport { 22, 2222 } counter drop');
+    expect(script).toContain('    ip6 saddr != @ssh_v6 tcp dport { 22, 2222 } counter drop');
+    expect(script).not.toContain('tcp dport { 80, 443 } counter drop');
+    expect(generateRuleset(validateFirewallConfig(baseConfig()), ports)).not.toContain('saddr !=');
+  });
+
+  // A real run in two network namespaces (root with nft and ip): an open console connection from an address that
+  // the new rules no longer allow stops getting through, so a confirmation from there fails and the rollback runs.
+  const netns = !!nft && process.getuid?.() === 0 && (() => {
+    try { execFileSync('ip', ['netns', 'add', `rsprobe${process.pid}`], { stdio: 'ignore' }); execFileSync('ip', ['netns', 'del', `rsprobe${process.pid}`], { stdio: 'ignore' }); return true; } catch { return false; }
+  })();
+  it.skipIf(!netns)('cuts an open console connection from a source that is no longer allowed (network namespaces)', async () => {
+    const { spawn } = await import('node:child_process');
+    const srv = `rss${process.pid}`; const cli = `rsc${process.pid}`;
+    const ip = (...a: string[]) => execFileSync('ip', a, { stdio: 'pipe' });
+    const dir = path.join(tmpdir(), `restream-netns-${process.pid}`);
+    mkdirSync(dir, { recursive: true });
+    const load = (sources: string[]) => {
+      const f = path.join(dir, `${sources.join('_').replace(/[/:]/g, '-')}.nft`);
+      writeFileSync(f, generateRuleset(validateFirewallConfig({ ...baseConfig(), web: { sources } }), ports));
+      ip('netns', 'exec', srv, nft!, '-f', f);
+    };
+    const procs: import('node:child_process').ChildProcess[] = [];
+    try {
+      ip('netns', 'add', srv); ip('netns', 'add', cli);
+      ip('link', 'add', 'rsv0', 'netns', srv, 'type', 'veth', 'peer', 'name', 'rcv0', 'netns', cli);
+      ip('-n', srv, 'addr', 'add', '10.77.0.1/24', 'dev', 'rsv0'); ip('-n', srv, 'link', 'set', 'rsv0', 'up');
+      ip('-n', cli, 'addr', 'add', '10.77.0.2/24', 'dev', 'rcv0'); ip('-n', cli, 'link', 'set', 'rcv0', 'up');
+      load(['10.77.0.0/24']);
+      const lines = (p: import('node:child_process').ChildProcess) => {
+        const seen: string[] = [];
+        p.stdout!.setEncoding('utf8').on('data', (d: string) => seen.push(...d.split('\n').filter(Boolean)));
+        return (want: string, ms: number) => new Promise<boolean>((resolve) => {
+          const until = Date.now() + ms;
+          const t = setInterval(() => { if (seen.includes(want) || Date.now() > until) { clearInterval(t); resolve(seen.includes(want)); } }, 20);
+        });
+      };
+      const server = spawn('ip', ['netns', 'exec', srv, process.execPath, '-e',
+        "require('net').createServer((s) => s.pipe(s)).listen(443, '10.77.0.1', () => console.log('up'))"]);
+      procs.push(server);
+      expect(await lines(server)('up', 5000)).toBe(true);
+      const client = spawn('ip', ['netns', 'exec', cli, process.execPath, '-e',
+        "const s = require('net').connect(443, '10.77.0.1', () => console.log('connected')); s.setEncoding('utf8');" +
+        "s.on('data', (d) => d.split('\\n').filter(Boolean).forEach((l) => console.log(l))); process.stdin.on('data', (d) => s.write(d));"], { stdio: ['pipe', 'pipe', 'pipe'] });
+      procs.push(client);
+      const got = lines(client);
+      expect(await got('connected', 5000)).toBe(true);
+      client.stdin!.write('one\n');
+      expect(await got('one', 3000)).toBe(true);
+      // The new rules allow the console only from another network: the open connection is cut.
+      load(['192.0.2.0/24']);
+      client.stdin!.write('two\n');
+      expect(await got('two', 1500)).toBe(false);
+    } finally {
+      for (const p of procs) p.kill('SIGKILL');
+      try { ip('netns', 'del', srv); } catch { /* gone */ }
+      try { ip('netns', 'del', cli); } catch { /* gone */ }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('stops ufw/firewalld only for the waiting time, disables them on confirmation, and starts them again', () => {
+    // A stop keeps the unit enabled, so a reboot or crash before the confirmation brings it back.
+    expect(otherFirewallCommands('ufw', 'stop')).toEqual([['systemctl', ['stop', 'ufw']]]);
+    expect(otherFirewallCommands('firewalld', 'stop')).toEqual([['systemctl', ['stop', 'firewalld']]]);
+    expect(otherFirewallCommands('ufw', 'disable')).toEqual([['ufw', ['--force', 'disable']]]);
+    expect(otherFirewallCommands('firewalld', 'disable')).toEqual([['systemctl', ['disable', '--now', 'firewalld']]]);
+    expect(otherFirewallCommands('ufw', 'start').map(([c]) => c)).toEqual(['systemctl', 'ufw']);
+    expect(otherFirewallCommands('firewalld', 'start')).toEqual([['systemctl', ['enable', '--now', 'firewalld']]]);
+    expect(otherFirewallCommands('iptables', 'stop')).toEqual([]);
+  });
+
   it.skipIf(!nft)('passes nft -c', () => {
     const dir = path.join(tmpdir(), `restream-nft-${process.pid}`);
     mkdirSync(dir, { recursive: true });

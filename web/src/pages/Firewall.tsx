@@ -123,6 +123,8 @@ export function Firewall() {
   const unapplied = !!st && st.active && st.configHash !== st.appliedHash;
   const issueCount = Object.keys(issues).length;
   const lockOut = form.web.sources.length > 0 && !!clientIp && !ipInSources(clientIp, form.web.sources);
+  // SSH clients are not known to the console: only a hint when the browser's address is not on the SSH list.
+  const sshCheck = form.ssh.sources.length > 0 && !!clientIp && !ipInSources(clientIp, form.ssh.sources);
 
   function startWaiting(enabled: boolean, confirmBefore: string) {
     let deadline = Date.parse(confirmBefore);
@@ -307,9 +309,8 @@ export function Firewall() {
                 <Segmented<IngestMode> label={t('firewall.ingestLabel', { protocol: p.toUpperCase() })} value={form.ingest[p]}
                   onChange={(v) => set({ ingest: { ...form.ingest, [p]: v } })}
                   options={[{ key: 'any', label: t('firewall.ingestAny') }, { key: 'trusted', label: t('firewall.ingestTrusted') }]} />
-                {form.ingest[p] === 'trusted' && form.trusted.length === 0 && (
-                  <InlineError>{t('firewall.ingestNoTrusted')}</InlineError>
-                )}
+                {issues[`ingest.${p}`] ? <InlineError>{issueText(issues[`ingest.${p}`])}</InlineError>
+                  : form.ingest[p] === 'trusted' && <p className="text-xs leading-relaxed text-fg-3">{t('firewall.ingestImmediate')}</p>}
               </div>
             ))}
           </div>
@@ -333,6 +334,12 @@ export function Firewall() {
         <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-2">
           <Card eyebrow={`SSH · ${ports.ssh.join(', ')}/TCP`} title={t('firewall.sshTitle')}>
             <div className="flex flex-col gap-5">
+              {sshCheck && (
+                <Notice tone="warn" icon={<TriangleAlert size={18} />}>
+                  <span className="font-medium">{t('firewall.sshCheckTitle')}</span>
+                  <span className="text-fg-2">{t('firewall.sshCheck', { ip: clientIp })}</span>
+                </Notice>
+              )}
               <SourceList label={t('firewall.sources')} emptyText={t('firewall.fromAnywhere')} value={form.ssh.sources}
                 onChange={(v) => set({ ssh: { ...form.ssh, sources: v } })} issues={listIssues(issues, 'ssh.sources', form.ssh.sources.length)} />
               <Toggle checked={form.ssh.bruteForceProtection} onChange={(v) => set({ ssh: { ...form.ssh, bruteForceProtection: v } })} label={t('firewall.bruteForce')} />
