@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Sql } from '../db.js';
 import { config } from '../config.js';
-import { decrypt } from '../lib/crypto.js';
+import { decryptCached as decrypt } from '../lib/crypto.js';
 import { classifyOutputError, fallbackArgs, ffmpegArgs, parseProgress, previewArgs, recordArgs, redact, type OutputErrorCode, type OutputSpec } from './ffmpeg.js';
 import { fallbackImagePath } from '../lib/fallback.js';
 import { bus } from '../lib/events.js';
@@ -320,8 +320,10 @@ export class MediaSupervisor {
 
     // Which feed each stream's destinations carry: main, backup, the fallback image or nothing.
     const inputs = new Map<string, { source: SourceName; path: string | null; ingest: IngestState; image: string | null }>();
+    const withLive = new Set<string>();
+    for (const d of dests) if (d.live) withLive.add(d.stream_id);
     for (const s of streams) {
-      const anyLive = dests.some((d) => d.stream_id === s.id && d.live);
+      const anyLive = withLive.has(s.id);
       const image = s.fallback_mode === 'off' ? null : fallbackImagePath(s.fallback_mode, s.fallback_image);
       this.fallbackLimit.set(s.id, s.fallback_minutes * 60_000);
       const track = this.pickSource(s, now, anyLive, !!image);

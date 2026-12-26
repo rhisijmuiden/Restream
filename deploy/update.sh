@@ -57,10 +57,24 @@ exec >>"$LOG" 2>&1
 
 build() {
   cd "$APP_DIR" || return 1
+  if [[ -f deploy/lib/system.sh ]]; then
+    # shellcheck source=lib/system.sh
+    . deploy/lib/system.sh
+    ensure_node || return 1
+  fi
   log "npm ci"; npm ci --no-audit --no-fund --loglevel=error || return 1
   log "build"; npm run build --silent || return 1
+  # Test-only packages are not needed to run; the next update's npm ci installs them again for its build.
+  log "npm prune"; npm prune --omit=dev --no-audit --no-fund --loglevel=error || return 1
   printf '{"version":"%s","commit":"%s","branch":"%s","builtAt":"%s"}\n' \
     "$(node -p "require('./package.json').version")" "$(git rev-parse HEAD)" "$BRANCH" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > build-info.json
+}
+
+# Units of the checked-out version, installed before the restart so the health check also covers them (hardening
+# a container cannot apply would show there), and again from the old checkout on a rollback.
+install_units() {
+  install -m 0644 "$APP_DIR"/deploy/systemd/restream*.service "$APP_DIR"/deploy/systemd/restream-updater.path /etc/systemd/system/ \
+    && systemctl daemon-reload
 }
 
 healthy() {
@@ -75,7 +89,7 @@ rollback() {
   log "FAILED: $1. Rolling back to ${FROM:0:7}."
   status running "rollback" "$1"
   BRANCH="$FROM_BRANCH"
-  git -C "$APP_DIR" checkout -f -B "$FROM_BRANCH" "$FROM" && build && systemctl restart restream && healthy \
+  git -C "$APP_DIR" checkout -f -B "$FROM_BRANCH" "$FROM" && build && { install_units || true; } && systemctl restart restream && healthy \
     && { status rolled_back "done" "$1"; log "Previous version restored."; exit 1; }
   status failed "rollback" "$1; rollback also failed, see journalctl -u restream"
   log "Rollback failed."
@@ -119,11 +133,16 @@ log "migrate"
 
 status running "restart"
 log "restart"
+install_units || rollback "installing the service units failed"
 systemctl restart restream
 healthy || rollback "the new version did not start"
 
-# Refresh the updater units shipped with the new version.
-install -m 0644 "$APP_DIR"/deploy/systemd/restream*.service "$APP_DIR"/deploy/systemd/restream-updater.path /etc/systemd/system/ && systemctl daemon-reload
+if [[ -f "$APP_DIR/deploy/lib/system.sh" ]]; then
+  # shellcheck source=lib/system.sh
+  . "$APP_DIR/deploy/lib/system.sh"
+  ensure_ops "$APP_DIR" /etc/restream/restream.env || log "ops helper setup failed (the console's system tools stay unavailable)"
+  ops_refresh "$APP_DIR"
+fi
 
 # Login message and the setup wizard command (added in 1.8.0) for installations made before.
 [[ -f "$APP_DIR/deploy/welcome.sh" ]] && install -m 0644 "$APP_DIR/deploy/welcome.sh" /etc/profile.d/zz-restream-welcome.sh

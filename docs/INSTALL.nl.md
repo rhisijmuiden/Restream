@@ -30,10 +30,10 @@ De wizard vraagt, in het Engels of Nederlands:
 4. **Beheerder**: e-mailadres (de gebruikersnaam) en weergavenaam.
 5. **Kanaal**: productie (`main`) of test (`test`). Later wisselen kan in de console.
 6. **Poorten**: de standaard mediapoorten (RTMP 1935/tcp, SRT 8890/udp, WebRTC 8189/udp+tcp) of eigen poorten. De console gebruikt altijd 80 en 443.
-7. **Firewall**: bij een actieve ufw of firewalld worden de poorten toegevoegd; anders kun je ufw laten installeren en aanzetten.
+7. **Firewall**: bij een actieve ufw of firewalld worden de poorten toegevoegd; anders kun je de Restream-firewall aanzetten (nftables, alleen SSH, web en de mediapoorten open).
 8. Een **overzicht** om te bevestigen.
 
-Daarna installeert hij PostgreSQL, nginx, Node.js 22, FFmpeg en MediaMTX als gewone services, bouwt Restream en toont:
+Daarna installeert hij PostgreSQL, nginx, Node.js 26, FFmpeg en MediaMTX als gewone services, bouwt Restream en toont:
 
 ```
 Restream is geïnstalleerd
@@ -61,7 +61,7 @@ curl -fsSL https://raw.githubusercontent.com/rhisijmuiden/restream/main/deploy/i
 | `--tls auto\|letsencrypt\|self-signed` | Certificaat (auto: Let's Encrypt bij een domein) |
 | `--channel production\|test` | Releasekanaal |
 | `--rtmp-port`, `--srt-port`, `--webrtc-port` | Openbare mediapoorten |
-| `--firewall` | ufw installeren en aanzetten |
+| `--firewall` | Restream-firewall aanzetten (vervangt een actieve ufw of firewalld) |
 | `--lang en\|nl` | Taal van de installer |
 | `--skip-checks` | Installeren onder de aanbeveling of op een ander OS |
 
@@ -154,6 +154,33 @@ restream.rootpw=… restream.finish=reboot|poweroff
 ## Updates en het productie-/testkanaal
 
 Alle drie installeren Restream als git-checkout in `/opt/restream` met dezelfde updater. **Info › Updates** in de console zoekt naar updates, installeert ze en wisselt tussen productie (`main`) en test (`test`); een mislukte update wordt teruggedraaid. Vanuit de shell: `restream-update [--channel production|test]`. Een container van de testtemplate staat op het testkanaal; wisselen gaat in de console zoals op elke server.
+
+## Systeemupdates, beveiligingsscan en firewall
+
+De console zorgt ook voor de machine zelf. De app voert nooit zelf beheerderscommando's uit: hij zet een verzoek
+klaar dat een kleine root-helper (`restream-ops.path` → `restream-ops.service`, code in `deploy/ops/`) controleert en
+uitvoert.
+
+- **Info › Updates › Systeem**: lijst met updates van Debian-pakketten (beveiligingsupdates gemarkeerd),
+  *Systeempakketten bijwerken* (niet-interactieve `apt-get full-upgrade` die aangepaste configbestanden houdt;
+  services waarvan bibliotheken veranderden worden met needrestart herstart), herstarten, en automatische updates
+  (unattended-upgrades: alleen beveiliging of alles, eventueel met een herstarttijd). *Alles bijwerken* werkt eerst
+  de systeempakketten en daarna Restream bij. In een LXC-container is de kernel van de Proxmox-host, dus
+  kernelupdates vragen daar nooit om een herstart van de container.
+- **Info › Updates › Beveiliging**: bekende kwetsbaarheden (CVE's) in de geïnstalleerde pakketten, via `debsecan`,
+  met de kwetsbaarheden die een update oplost bovenaan. **Componenten** toont de versies van Node.js, MediaMTX,
+  FFmpeg, PostgreSQL en nginx.
+- **Beheer › Firewall**: de Restream-firewall (nftables, een eigen tabel `inet restream`). Kies wie SSH (met
+  bescherming tegen brute force) en de console mag bereiken, of RTMP en SRT voor iedereen open staan of alleen voor
+  **vertrouwde bronnen** (de adressen van je encoders), of WebRTC-kijkers kunnen verbinden, geblokkeerde adressen en
+  eigen regels (toestaan/weigeren). Toepassen start een veiligheidstimer van 60 seconden: kan de console de wijziging
+  niet bevestigen (je hebt jezelf buitengesloten), dan komen de vorige regels vanzelf terug. Vertrouwde bronnen
+  controleert Restream ook zelf, dus ze werken ook waar nftables niet mag. Bij het aanzetten stopt een actieve ufw
+  of firewalld (pas na je bevestiging definitief uit, dus een herstart binnen de 60 seconden brengt hem terug; weer
+  aan als je de Restream-firewall uitzet).
+- Vanuit de shell: `restream-cli firewall-enable` en `restream-cli firewall-disable` (zonder veiligheidstimer).
+  Buitengesloten? Gebruik de console van Proxmox of je provider en draai `restream-cli firewall-disable`, of
+  `nft delete table inet restream`.
 
 ## Zelf de template bouwen
 

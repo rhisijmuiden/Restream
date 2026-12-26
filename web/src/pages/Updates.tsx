@@ -1,152 +1,152 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
-import { clsx } from 'clsx';
-import { ArrowRightLeft, CheckCircle2, Download, RefreshCw, TriangleAlert } from 'lucide-react';
+import { Boxes, HardDrive, Info, Package, ShieldAlert, Sparkles, TriangleAlert } from 'lucide-react';
 import { api, type SystemInfo } from '../lib/api';
-import { formatDate, shortSha } from '../lib/format';
-import { Badge, Button, Card, ErrorText, KeyValue, Modal, PageHeader } from '../components/ui';
+import { opsActive, securityKey, upgradeAll, upgradeOs, type SecurityReport } from '../lib/system';
+import { Badge, Button, ErrorText, Modal, Notice, PageHeader, Tabs, tabPanelProps } from '../components/ui';
+import { RestreamTab, type RestreamStatus } from './updates/RestreamTab';
+import { SystemTab } from './updates/SystemTab';
+import { SecurityTab } from './updates/SecurityTab';
+import { ComponentsTab } from './updates/ComponentsTab';
+import { useOpsRunner } from './updates/ops';
 
-type Channel = 'production' | 'test';
-interface Remote { channel: Channel; branch: string; version: string | null; commit: string; date: string | null; message: string }
-interface Check {
-  checkedAt: string;
-  current: { version: string; commit: string; channel: Channel };
-  channels: Record<Channel, Remote | { error: string }>;
-  updateAvailable: boolean;
-}
-interface Status { state: 'idle' | 'queued' | 'running' | 'success' | 'failed' | 'rolled_back'; step?: string; channel?: Channel; message?: string; finishedAt?: string; log: string }
+const tabs = ['restream', 'system', 'security', 'components'] as const;
+type Tab = (typeof tabs)[number];
 
 export function Updates() {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
+  const raw = params.get('tab');
+  const tab: Tab = (tabs as readonly string[]).includes(raw ?? '') ? (raw as Tab) : 'restream';
+  const setTab = (k: Tab, extra: Record<string, string> = {}) => setParams(k === 'restream' ? extra : { tab: k, ...extra }, { replace: false });
+
+  const ops = useOpsRunner();
+  const os = ops.data;
   const info = useQuery({ queryKey: ['info'], queryFn: () => api<SystemInfo>('/api/system/info') });
-  const check = useQuery({ queryKey: ['update-check'], queryFn: () => api<Check>('/api/system/update/check'), enabled: false, retry: false });
-  const [watching, setWatching] = useState(false);
-  const status = useQuery({
-    queryKey: ['update-status'],
-    queryFn: () => api<Status>('/api/system/update/status'),
-    refetchInterval: watching ? 2000 : false,
-    retry: true,
+  const security = useQuery({
+    queryKey: securityKey, queryFn: () => api<SecurityReport>('/api/system/security'), enabled: !!os?.opsEnabled,
+    // A scan that is queued or running (also one started elsewhere) refreshes the list until it is done.
+    refetchInterval: (q) => (q.state.data?.status.action === 'security-scan' && opsActive(q.state.data.status) ? 2000 : false),
   });
-  const [confirmFor, setConfirmFor] = useState<Channel | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-  const startCommit = useRef<string | null>(null);
 
-  // Deep links from the Info dialog (?check=1) and the sidebar channel switch (?switch=test).
+  const [confirmAll, setConfirmAll] = useState(false);
+  const [allId, setAllId] = useState<string | null>(null);
+  const [appStep, setAppStep] = useState<'waiting' | 'seen' | null>(null);
+  const [allError, setAllError] = useState<unknown>(null);
+  const [starting, setStarting] = useState(false);
+  const opsOff = os && !os.opsEnabled;
+  const updaterOn = !!info.data?.updaterEnabled;
+  const st = os?.status;
+  // Step 2 is the existing Restream update; poll its status while it is ours to show.
+  const app = useQuery({
+    queryKey: ['update-status'],
+    queryFn: () => api<RestreamStatus>('/api/system/update/status'),
+    refetchInterval: appStep ? 2000 : false,
+    enabled: !!appStep,
+  });
+
+  // "Update everything" runs on the server (helper action upgrade-all): system packages, then the Restream update.
+  const systemStep = st?.action === 'upgrade-all' && opsActive(st);
   useEffect(() => {
-    if (params.get('check')) check.refetch();
-    const sw = params.get('switch');
-    if (sw === 'production' || sw === 'test') { setConfirmFor(sw); check.refetch(); }
-    if (params.size) setParams({}, { replace: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const st = status.data;
-  const active = st && (st.state === 'running' || st.state === 'queued');
-  useEffect(() => { if (active) setWatching(true); }, [active]);
-
-  // When the update finishes and the server reports a new build, reload the whole app.
-  useEffect(() => {
-    if (!watching || !st || active) return;
+    if (!allId || st?.id !== allId) return;
     if (st.state === 'success') {
-      api<SystemInfo>('/api/system/info').then((i) => {
-        if (i.commit !== startCommit.current) setTimeout(() => window.location.reload(), 1500);
-      }).catch(() => {});
+      setAllId(null);
+      if (updaterOn) { setAppStep('waiting'); void qc.invalidateQueries({ queryKey: ['update-status'] }); setTab('restream'); }
     }
-    if (st.state !== 'success') setWatching(false);
-  }, [st, active, watching]);
+    if (st.state === 'failed') { setAllId(null); setAllError(new Error('system_upgrade_failed')); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allId, st?.id, st?.state, updaterOn]);
+  const appState = app.data?.state;
+  useEffect(() => {
+    if (!appStep || !appState) return;
+    if (appState === 'queued' || appState === 'running') { if (appStep !== 'seen') setAppStep('seen'); } else if (appStep === 'seen') setAppStep(null);
+  }, [appStep, appState]);
 
-  async function install(channel: Channel) {
-    setBusy(true); setError(null);
-    try {
-      startCommit.current = info.data?.commit ?? null;
-      await api('/api/system/update', { method: 'POST', body: { channel } });
-      setConfirmFor(null);
-      setWatching(true);
-      qc.invalidateQueries({ queryKey: ['update-status'] });
-    } catch (err) { setError(err); } finally { setBusy(false); }
+  async function updateEverything() {
+    setAllError(null);
+    setStarting(true);
+    // Without the Restream updater (development install) only the system packages can be updated.
+    const id = await ops.run(() => (updaterOn && info.data ? upgradeAll(info.data.channel) : upgradeOs(false)));
+    setStarting(false);
+    if (!id) return;
+    setAllId(id);
+    setConfirmAll(false);
+    setTab('system');
   }
 
-  const current = info.data?.channel;
-  const c = check.data;
+  const pkgCount = os?.packages.length ?? 0;
+  const fixable = security.data?.os.fixable ?? 0;
+  const items = [
+    { key: 'restream' as const, label: t('system.tab_restream'), icon: <Sparkles size={16} /> },
+    {
+      key: 'system' as const, label: t('system.tab_system'), icon: <HardDrive size={16} />,
+      badge: pkgCount > 0 ? <Badge tone={os?.securityCount ? 'warn' : 'neutral'}>{pkgCount}</Badge> : undefined,
+    },
+    {
+      key: 'security' as const, label: t('system.tab_security'), icon: <ShieldAlert size={16} />,
+      badge: fixable > 0 ? <Badge tone="danger">{fixable}</Badge> : undefined,
+    },
+    { key: 'components' as const, label: t('system.tab_components'), icon: <Boxes size={16} /> },
+  ];
 
   return (
     <>
-      <PageHeader eyebrow={t('nav.administration')} title={t('updates.title')} subtitle={t('updates.subtitle')}
-        actions={<Button variant="primary" onClick={() => check.refetch()} loading={check.isFetching}><RefreshCw size={16} /> {check.isFetching ? t('updates.checking') : t('updates.check')}</Button>} />
+      <PageHeader eyebrow={t('nav.administration')} title={t('updates.title')} subtitle={t('system.pageSubtitle')}
+        actions={(
+          <Button variant="primary" disabled={!os || opsOff || ops.busy || !!allId || !!appStep} onClick={() => { ops.setError(null); setConfirmAll(true); }}>
+            <Package size={16} /> {t('system.updateAll')}
+          </Button>
+        )} />
 
-      {info.data && !info.data.updaterEnabled && (
-        <div className="mb-6 flex items-start gap-3 rounded-2xl border border-warn/40 bg-warn/10 p-4 text-sm text-warn">
-          <TriangleAlert size={18} className="mt-0.5 shrink-0" /> {t('updates.unavailable')}
-        </div>
-      )}
-      <div className="mb-6 flex flex-col gap-3"><ErrorText error={error ?? check.error} /></div>
-
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card eyebrow={t('updates.current')} className="lg:col-span-1">
-          {info.data && (
-            <div className="flex flex-col gap-4">
-              <div className="flex items-center gap-3">
-                <span className="font-display text-4xl font-semibold">v{info.data.version}</span>
-                <Badge tone={info.data.channel === 'production' ? 'ok' : 'warn'} dot>{t(`channel.${info.data.channel}`)}</Badge>
-              </div>
-              <KeyValue items={[[t('updates.commit'), shortSha(info.data.commit)], [t('info.built'), info.data.builtAt ? formatDate(info.data.builtAt) : '—']]} />
-              {c && 'commit' in c.channels[c.current.channel] && (
-                <p className={clsx('flex items-center gap-2 text-sm', c.updateAvailable ? 'text-accent' : 'text-ok')}>
-                  {c.updateAvailable ? <Download size={16} /> : <CheckCircle2 size={16} />}
-                  {c.updateAvailable ? t('updates.available', { channel: t(`channel.${c.current.channel}`) }) : t('updates.upToDate')}
-                </p>
-              )}
-              {c && <span className="text-xs text-fg-3">{t('updates.checkedAt', { time: formatDate(c.checkedAt) })}</span>}
-            </div>
-          )}
-        </Card>
-
-        {(['production', 'test'] as const).map((ch) => {
-          const r = c?.channels[ch];
-          const isCurrent = ch === current;
-          const remote = r && 'commit' in r ? r : null;
-          const newer = remote && remote.commit !== info.data?.commit;
-          return (
-            <Card key={ch} eyebrow={t('updates.latest', { channel: t(`channel.${ch}`) })} className={clsx(isCurrent && 'border-accent/40')}
-              actions={isCurrent ? <Badge tone="accent">{t('updates.current')}</Badge> : undefined}>
-              {!c && <p className="text-sm text-fg-3">—</p>}
-              {r && 'error' in r && <p className="text-sm text-danger">{r.error}</p>}
-              {remote && (
-                <div className="flex flex-col gap-4">
-                  <span className="font-display text-2xl font-semibold">{remote.version ? `v${remote.version}` : '—'}</span>
-                  <KeyValue items={[[t('updates.commit'), shortSha(remote.commit)], [t('updates.published'), formatDate(remote.date)]]} />
-                  <p className="line-clamp-2 text-sm text-fg-2">{remote.message}</p>
-                  {isCurrent
-                    ? <Button variant="primary" disabled={!newer || !info.data?.updaterEnabled || !!active} onClick={() => setConfirmFor(ch)}><Download size={16} /> {t('updates.install')}</Button>
-                    : <Button disabled={!info.data?.updaterEnabled || !!active} onClick={() => setConfirmFor(ch)}><ArrowRightLeft size={16} /> {t('updates.switchTo', { channel: t(`channel.${ch}`) })}</Button>}
-                </div>
-              )}
-            </Card>
-          );
-        })}
+      <div className="mb-6 flex flex-col gap-3 empty:hidden">
+        <ErrorText error={allError} />
+        {(systemStep || appStep) && (
+          <Notice tone="accent" icon={<span className="block size-4 animate-spin rounded-full border-2 border-accent border-t-transparent" aria-hidden />}>
+            <span className="font-medium">{t('system.updateAllRunning')}</span>
+            <span className="text-fg-2" aria-live="polite">{systemStep ? t('system.updateAllStep1') : t('system.updateAllStep2')}</span>
+            {systemStep && st?.step && <span className="truncate font-mono text-xs text-fg-3">{st.step}</span>}
+          </Notice>
+        )}
+        {opsOff && (tab === 'system' || tab === 'security') && (
+          <Notice icon={<TriangleAlert size={18} />}>
+            <span className="font-medium">{t('system.opsUnavailableTitle')}</span>
+            <span className="text-fg-2">{t('system.opsUnavailable')} <code className="font-mono text-[13px] text-fg">restream-update</code></span>
+          </Notice>
+        )}
       </div>
 
-      <Card title={t('updates.progress')} className="mt-6"
-        actions={st && <Badge dot tone={st.state === 'success' ? 'ok' : st.state === 'idle' ? 'neutral' : active ? 'accent' : 'danger'}>{t(`updates.state_${st.state}`)}{st.step && active ? ` · ${st.step}` : ''}</Badge>}>
-        {st?.message && <p className="mb-3 text-sm text-fg-2">{st.message}</p>}
-        <pre className="max-h-80 overflow-auto rounded-xl border border-line bg-bg p-4 font-mono text-xs leading-relaxed text-fg-2" aria-label={t('updates.log')}>
-          {st?.log || '—'}
-        </pre>
-      </Card>
+      <Tabs idBase="updates" label={t('updates.title')} items={items} value={tab} onChange={(k) => setTab(k)} />
 
-      <Modal open={!!confirmFor} onClose={() => setConfirmFor(null)} title={confirmFor && confirmFor !== current ? t('updates.switchTo', { channel: t(`channel.${confirmFor}`) }) : t('updates.install')}>
-        {confirmFor && confirmFor !== current && <p className="text-sm text-fg-2">{t('updates.switchText')}</p>}
-        <p className="text-sm text-fg-2">{confirmFor && t('updates.confirmInstall', { channel: t(`channel.${confirmFor}`) })}</p>
-        {!info.data?.updaterEnabled && <p className="text-sm text-warn">{t('updates.unavailable')}</p>}
-        <ErrorText error={error} />
+      <div {...tabPanelProps('updates', tab)} className="focus:outline-none">
+        {tab === 'restream' && <RestreamTab />}
+        {tab === 'system' && <SystemTab ops={ops} autoInstall={params.get('install') === '1'} onAutoInstallSeen={() => setTab('system')} />}
+        {tab === 'security' && <SecurityTab ops={ops} report={security} onInstallFixes={() => setTab('system', { install: '1' })} />}
+        {tab === 'components' && <ComponentsTab os={os} loading={ops.os.isLoading} onOpenRestream={() => setTab('restream')} />}
+      </div>
+
+      <Modal open={confirmAll} onClose={() => setConfirmAll(false)} title={t('system.updateAll')}>
+        <p className="text-sm leading-relaxed text-fg-2">{t('system.updateAllText')}</p>
+        <ol className="flex flex-col gap-2 text-sm">
+          <li className="flex items-start gap-3 rounded-xl border border-line bg-bg px-3.5 py-3">
+            <span className="mt-px font-mono text-xs text-accent">1</span>
+            <span className="flex flex-col gap-0.5"><span className="font-medium">{t('system.updateAllStep1Title')}</span><span className="text-xs text-fg-3">{t('system.updateAllStep1Text', { count: pkgCount })}</span></span>
+          </li>
+          <li className="flex items-start gap-3 rounded-xl border border-line bg-bg px-3.5 py-3">
+            <span className="mt-px font-mono text-xs text-accent">2</span>
+            <span className="flex flex-col gap-0.5">
+              <span className="font-medium">{t('system.updateAllStep2Title')}</span>
+              <span className="text-xs text-fg-3">{updaterOn ? t('system.updateAllStep2Text', { channel: t(`channel.${info.data?.channel ?? 'production'}`) }) : t('system.updateAllNoUpdater')}</span>
+            </span>
+          </li>
+        </ol>
+        <p className="flex items-start gap-2 text-xs leading-relaxed text-fg-3"><Info size={14} className="mt-0.5 shrink-0 text-accent" /> {t('system.updateAllOnServer')}</p>
+        <ErrorText error={ops.error} />
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={() => setConfirmFor(null)}>{t('common.cancel')}</Button>
-          <Button variant="primary" loading={busy} disabled={!info.data?.updaterEnabled} onClick={() => confirmFor && install(confirmFor)}>{t('common.confirm')}</Button>
+          <Button variant="ghost" onClick={() => setConfirmAll(false)}>{t('common.cancel')}</Button>
+          <Button variant="primary" loading={starting} onClick={updateEverything}>{t('system.updateAllConfirm')}</Button>
         </div>
       </Modal>
     </>

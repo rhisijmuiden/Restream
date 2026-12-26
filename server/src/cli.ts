@@ -7,6 +7,11 @@
  *   backup [--full]            make a backup now (incremental when a chain exists, unless --full)
  *   backups                    list the backups on the remote location
  *   restore --id <id> --yes    restore a backup (replaces the database and files)
+ *   firewall-enable            save the firewall as on and print the helper request (JSON) on stdout
+ *   firewall-disable           save the firewall as off and print the helper request (JSON) on stdout
+ * Like everything here the firewall commands run as the restream user. The restream-cli wrapper (root) pipes the
+ * printed request into the root helper (`restream-ops.mjs --stdin`), which applies it at once, without the 60-second
+ * rollback timer that protects changes made in the console. Only root can start the helper that way.
  */
 import { parseArgs } from 'node:util';
 import { createDb } from './db.js';
@@ -14,6 +19,9 @@ import { migrate } from './migrate.js';
 import { generatePassword } from './lib/crypto.js';
 import { hashPassword, passwordProblem } from './lib/password.js';
 import { BackupService } from './backup/service.js';
+import { config } from './config.js';
+import { getSettings, setSettings } from './lib/settings.js';
+import { opsBusy, opsRequest } from './lib/ops.js';
 import type { FastifyBaseLogger } from 'fastify';
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -107,8 +115,20 @@ try {
       if (j?.status !== 'success') throw new Error(j?.error ?? 'failed');
       break;
     }
+    case 'firewall-enable':
+    case 'firewall-disable': {
+      if (!config.opsEnabled) throw new Error('the ops helper is not enabled (OPS_ENABLED in restream.env)');
+      if (opsBusy()) throw new Error('another system action is running; try again in a moment');
+      const enable = cmd === 'firewall-enable';
+      const firewall = { ...(await getSettings(sql)).firewall, enabled: enable };
+      await setSettings(sql, { firewall });
+      // stdout carries only the request: the wrapper hands it to the helper as it is.
+      const req = enable ? opsRequest('firewall-apply', { config: firewall }, 'restream-cli') : opsRequest('firewall-disable', {}, 'restream-cli');
+      process.stdout.write(`${JSON.stringify(req)}\n`);
+      break;
+    }
     default:
-      console.log('usage: restream-cli <create-admin|reset-password|reset-2fa|migrate|backup|backups|restore> [--email ...] [--password ...] [--full] [--id ... --yes]');
+      console.log('usage: restream-cli <create-admin|reset-password|reset-2fa|migrate|backup|backups|restore|firewall-enable|firewall-disable> [--email ...] [--password ...] [--full] [--id ... --yes]');
       process.exitCode = cmd ? 2 : 0;
   }
 } catch (err) {

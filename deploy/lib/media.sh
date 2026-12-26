@@ -2,7 +2,14 @@
 # Media stack for Restream: FFmpeg (outputs) and MediaMTX (RTMP/SRT ingest, HLS/WebRTC playback).
 # Sourced by install.sh and update.sh, which run as root. Safe to run again: it only changes what differs.
 
-MEDIAMTX_VERSION="v1.21.3"
+MEDIAMTX_VERSION="v1.23.0"
+# sha256 of the release archives, pinned here: a checksums file fetched from the same place as the archive would
+# not catch a replaced release. Update together with MEDIAMTX_VERSION (from the release's checksums.sha256).
+declare -gA MEDIAMTX_SHA256=(
+  [amd64]=cd82c51ba450f2a495a54e3a2780c63cfe06fc2686ef453171b71759f1c30bbc
+  [arm64]=012019f4a4b63f3b6a0fded157ec849b0731e16a650e074ce0111f6769dbb8ef
+  [armv7]=99cae568e3ea2002e3d08b46d0bba3a055007643ad32eab8d91e4d1c697b4e2b
+)
 # Public ports: RTMP ingest, SRT ingest, WebRTC media (UDP, with TCP as fallback).
 # Defaults; the installer can store other ports in restream.env (RTMP_PORT, SRT_PORT, WEBRTC_PORT).
 MEDIA_RTMP_PORT=1935
@@ -34,6 +41,14 @@ media_arch() {
 }
 
 # install_mediamtx: downloads the pinned MediaMTX release and verifies its checksum.
+# mediamtx_verify <archive> <arch>: true when the archive has the pinned sha256 for this architecture.
+mediamtx_verify() {
+  local want=${MEDIAMTX_SHA256[$2]:-} have
+  [[ "$want" =~ ^[0-9a-f]{64}$ ]] || return 1
+  have=$(sha256sum "$1" | awk '{print $1}')
+  [[ "$have" == "$want" ]]
+}
+
 install_mediamtx() {
   local arch tmp file base
   arch=$(media_arch) || { media_log "MediaMTX: unsupported CPU architecture $(dpkg --print-architecture)"; return 1; }
@@ -41,11 +56,11 @@ install_mediamtx() {
   base="https://github.com/bluenviron/mediamtx/releases/download/${MEDIAMTX_VERSION}"
   tmp=$(mktemp -d)
   media_log "Downloading MediaMTX ${MEDIAMTX_VERSION} (${arch})"
-  if ! curl -fsSL --retry 3 -o "$tmp/$file" "$base/$file" || ! curl -fsSL --retry 3 -o "$tmp/checksums.sha256" "$base/checksums.sha256"; then
+  if ! curl -fsSL --retry 3 -o "$tmp/$file" "$base/$file"; then
     rm -rf "$tmp"; media_log "MediaMTX download failed"; return 1
   fi
-  if ! (cd "$tmp" && grep -E "[ *]${file}\$" checksums.sha256 | sha256sum -c --quiet -); then
-    rm -rf "$tmp"; media_log "MediaMTX checksum mismatch"; return 1
+  if ! mediamtx_verify "$tmp/$file" "$arch"; then
+    rm -rf "$tmp"; media_log "MediaMTX checksum mismatch: refusing ${file}"; return 1
   fi
   tar -xzf "$tmp/$file" -C "$tmp" mediamtx || { rm -rf "$tmp"; return 1; }
   install -m 0755 "$tmp/mediamtx" /usr/local/bin/mediamtx.new && mv -f /usr/local/bin/mediamtx.new /usr/local/bin/mediamtx
@@ -55,6 +70,16 @@ install_mediamtx() {
 # ensure_media <app_dir> <etc_dir>: FFmpeg, MediaMTX binary, user, config and service.
 ensure_media() {
   local app_dir=$1 etc_dir=$2 changed=0 current host tmpcfg
+  # Node.js and the ops helper (1.10.0). Done here too because an update runs the update.sh of the version it
+  # updates from, which only knows ensure_media; both calls are cheap when nothing needs to change.
+  if [[ -f "$app_dir/deploy/lib/system.sh" && -f "$etc_dir/restream.env" ]]; then
+    # shellcheck source=system.sh
+    . "$app_dir/deploy/lib/system.sh"
+    ensure_node || return 1
+    SANDBOX_CHANGED=0
+    MEDIA_RESTART_DEFERRED=1 ensure_ops "$app_dir" "$etc_dir/restream.env" || return 1
+    (( ${SANDBOX_CHANGED:-0} )) && changed=1
+  fi
   if ! command -v ffmpeg >/dev/null; then
     media_log "Installing FFmpeg"
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg >/dev/null || return 1

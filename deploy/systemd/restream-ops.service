@@ -1,0 +1,19 @@
+[Unit]
+Description=Restream ops helper (runs a system action requested from the web console)
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/restream/restream.env
+# Run a copy, so a code update cannot change the helper (or its modules) while it runs.
+ExecStart=/bin/sh -c 'rm -rf /run/restream-ops && install -d -m 0700 /run/restream-ops /run/restream-ops/lib && install -m 0600 /opt/restream/deploy/ops/restream-ops.mjs /run/restream-ops/ && install -m 0600 /opt/restream/deploy/ops/lib/*.mjs /run/restream-ops/lib/ && exec /usr/bin/node /run/restream-ops/restream-ops.mjs --from-request'
+# The firewall rollback falls back to a detached process when systemd-run is missing; let it outlive this run.
+KillMode=process
+TimeoutStartSec=2h
+# Root, because it runs apt, nft and systemctl; package scripts may do almost anything, so only what cannot break them:
+LockPersonality=true
+RestrictRealtime=true
+SystemCallArchitectures=native
+# Upgrades run at low CPU and disk priority, so live outputs keep going meanwhile.
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

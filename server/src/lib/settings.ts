@@ -95,6 +95,24 @@ export interface HealthSettings {
   uploadMbps: number;
 }
 
+export type IngestAccess = 'any' | 'trusted';
+
+/** Restream firewall (nftables table inet restream); see docs/API_CONTRACT_SYSTEM.md. */
+export interface FirewallSettings {
+  enabled: boolean;
+  ssh: { sources: string[]; bruteForceProtection: boolean };
+  web: { sources: string[] };
+  ingest: { rtmp: IngestAccess; srt: IngestAccess };
+  webrtc: { open: boolean };
+  icmp: boolean;
+  trusted: { id: string; name: string; cidr: string; note: string }[];
+  blocked: { id: string; cidr: string; note: string }[];
+  rules: {
+    id: string; name: string; action: 'allow' | 'deny'; protocol: 'tcp' | 'udp' | 'both';
+    ports: string; sources: string[]; enabled: boolean;
+  }[];
+}
+
 export interface Settings {
   instanceName: string;
   defaultLanguage: 'en' | 'nl';
@@ -109,6 +127,7 @@ export interface Settings {
   platforms: Record<OAuthProvider, OAuthApp>;
   recordings: RecordingSettings;
   health: HealthSettings;
+  firewall: FirewallSettings;
 }
 
 export const defaultSettings: Settings = {
@@ -150,6 +169,17 @@ export const defaultSettings: Settings = {
   },
   recordings: { retentionDays: 0 },
   health: { uploadMbps: 0 },
+  firewall: {
+    enabled: false,
+    ssh: { sources: [], bruteForceProtection: true },
+    web: { sources: [] },
+    ingest: { rtmp: 'any', srt: 'any' },
+    webrtc: { open: true },
+    icmp: true,
+    trusted: [],
+    blocked: [],
+    rules: [],
+  },
 };
 
 /** Stored values over defaults, one level of nested objects deep (so new fields get their default). */
@@ -169,6 +199,12 @@ export async function getSettings(sql: Sql): Promise<Settings> {
     out[r.key] = merge(structuredClone(def), r.value);
   }
   return out as unknown as Settings;
+}
+
+/** One settings group (stored value over its default): a single-row read for hot paths. */
+export async function getSetting<K extends keyof Settings>(sql: Sql, key: K): Promise<Settings[K]> {
+  const [row] = await sql<{ value: unknown }[]>`SELECT value FROM settings WHERE key = ${key}`;
+  return merge(structuredClone(defaultSettings[key]), row?.value) as Settings[K];
 }
 
 export async function setSettings(sql: Sql, patch: Partial<Settings>) {
