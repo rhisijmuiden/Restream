@@ -1,6 +1,9 @@
 export class ApiError extends Error {
-  /** `detail` is the technical reason from the server (e.g. the reply of a mail or FTP server). */
-  constructor(public status: number, public code: string, public detail?: string) { super(code); }
+  /**
+   * `detail` is the technical reason from the server (e.g. the reply of a mail or FTP server);
+   * `issues` lists field errors for `invalid_config` (path like "trusted.0.cidr").
+   */
+  constructor(public status: number, public code: string, public detail?: string, public issues?: { path: string; message: string }[]) { super(code); }
 }
 
 /** Calls the API. `body` is sent as JSON; `raw` (a file) is sent as it is, with the content type in `headers`. */
@@ -12,7 +15,7 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
     body: opts.raw ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
   });
   const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
-  if (!res.ok) throw new ApiError(res.status, data?.error ?? 'request_failed', data?.detail);
+  if (!res.ok) throw new ApiError(res.status, data?.error ?? 'request_failed', data?.detail, Array.isArray(data?.issues) ? data.issues : undefined);
   return data as T;
 }
 

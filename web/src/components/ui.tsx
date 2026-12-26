@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Copy, X } from 'lucide-react';
 import { ApiError } from '../lib/api';
@@ -181,6 +181,67 @@ export function Logo({ size = 36 }: { size?: number }) {
       <svg width={size * 0.55} height={size * 0.55} viewBox="0 0 24 24" fill="none" stroke="var(--rs-accent-ink)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <path d="M3 12h5M16 5h5M16 12h5M16 19h5M8 12l8-7M8 12h8M8 12l8 7" />
       </svg>
+    </div>
+  );
+}
+
+export interface TabItem<K extends string> { key: K; label: ReactNode; icon?: ReactNode; badge?: ReactNode }
+
+/**
+ * Page tabs: an underlined row that scrolls sideways on phones. Arrow keys, Home and End move between tabs
+ * (WAI-ARIA tabs pattern); the panel is rendered by the caller with `tabPanelProps`.
+ */
+export function Tabs<K extends string>({ items, value, onChange, label, idBase }: { items: TabItem<K>[]; value: K; onChange: (k: K) => void; label: string; idBase: string }) {
+  const refs = useRef<Record<string, HTMLButtonElement | null>>({});
+  function onKey(e: KeyboardEvent, i: number) {
+    const n = items.length;
+    const to = e.key === 'ArrowRight' ? (i + 1) % n : e.key === 'ArrowLeft' ? (i - 1 + n) % n : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    const k = items[to]!.key;
+    onChange(k);
+    refs.current[k]?.focus();
+  }
+  return (
+    <div role="tablist" aria-label={label} className="-mx-4 mb-6 flex gap-1 overflow-x-auto border-b border-line px-4 sm:mx-0 sm:px-0">
+      {items.map((it, i) => {
+        const on = it.key === value;
+        return (
+          <button
+            key={it.key} ref={(el) => { refs.current[it.key] = el; }}
+            type="button" role="tab" id={`${idBase}-tab-${it.key}`} aria-selected={on} aria-controls={`${idBase}-panel-${it.key}`} tabIndex={on ? 0 : -1}
+            onClick={() => onChange(it.key)} onKeyDown={(e) => onKey(e, i)}
+            className={clsx(
+              'flex min-h-11 shrink-0 items-center gap-2 rounded-t-lg px-3.5 text-sm whitespace-nowrap transition-colors focus-visible:-outline-offset-2',
+              on ? 'text-fg shadow-[inset_0_-2px_0_var(--rs-accent)]' : 'text-fg-3 hover:text-fg-2',
+            )}
+          >
+            {it.icon && <span className={clsx(on ? 'text-accent' : 'text-fg-3')}>{it.icon}</span>}
+            <span className={clsx(on && 'font-medium')}>{it.label}</span>
+            {it.badge}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export const tabPanelProps = (idBase: string, key: string) => ({
+  role: 'tabpanel' as const, id: `${idBase}-panel-${key}`, 'aria-labelledby': `${idBase}-tab-${key}`, tabIndex: -1,
+});
+
+/** A full-width notice above content, in the house style of the existing warning strips. */
+export function Notice({ tone = 'warn', icon, children, actions }: { tone?: 'warn' | 'danger' | 'ok' | 'accent' | 'neutral'; icon?: ReactNode; children: ReactNode; actions?: ReactNode }) {
+  const tones = {
+    warn: 'border-warn/40 bg-warn/10', danger: 'border-danger/40 bg-danger/10', ok: 'border-ok/40 bg-ok/10',
+    accent: 'border-accent/40 bg-accent/5', neutral: 'border-line bg-surface',
+  };
+  const iconTone = { warn: 'text-warn', danger: 'text-danger', ok: 'text-ok', accent: 'text-accent', neutral: 'text-fg-3' };
+  return (
+    <div className={clsx('flex flex-wrap items-start gap-3 rounded-2xl border p-4 text-sm', tones[tone])}>
+      {icon && <span className={clsx('mt-0.5 shrink-0', iconTone[tone])}>{icon}</span>}
+      <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1 leading-relaxed text-fg">{children}</div>
+      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>
   );
 }
