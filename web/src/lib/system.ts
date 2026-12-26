@@ -98,7 +98,7 @@ export const saveFirewall = (config: FirewallConfig) => {
   return api<{ config: FirewallConfig }>('/api/firewall', { method: 'PUT', body });
 };
 export const applyFirewall = (enabled: boolean, force = false) =>
-  api<{ ok: true; confirmBefore: string }>('/api/firewall/apply', { method: 'POST', body: { enabled, force } });
+  api<{ ok: true; confirmBefore: string | null }>('/api/firewall/apply', { method: 'POST', body: { enabled, force } });
 export const confirmFirewall = () => api('/api/firewall/confirm', { method: 'POST' });
 
 // ── Validation (same rules as the contract) ────────────────────────────────────

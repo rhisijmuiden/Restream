@@ -135,7 +135,11 @@ export function Firewall() {
     setApplying(true); setFlowError(null);
     try {
       const res = await applyFirewall(enabled, force);
-      startWaiting(enabled, res.confirmBefore);
+      // No rollback window (e.g. turning the firewall off): nothing to confirm.
+      if (!res.confirmBefore) {
+        setFlow({ step: 'done', enabled });
+        void qc.invalidateQueries({ queryKey: firewallStatusKey });
+      } else startWaiting(enabled, res.confirmBefore);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'would_lock_out' && !force) setFlow({ step: 'lockout', enabled });
       else setFlowError(err);
