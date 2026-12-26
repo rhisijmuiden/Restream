@@ -25,6 +25,7 @@ import { Updates } from './pages/Updates';
 import { Audit } from './pages/Audit';
 import { Mail } from './pages/Mail';
 import { Backups } from './pages/Backups';
+import { Firewall } from './pages/Firewall';
 import { useRefreshMe } from './lib/auth';
 import { Logo } from './components/ui';
 
@@ -90,6 +91,7 @@ export function App() {
         <Route path="admin/users" element={admin(<Users />)} />
         <Route path="admin/mail" element={admin(<Mail />)} />
         <Route path="admin/backups" element={admin(<Backups />)} />
+        <Route path="admin/firewall" element={admin(<Firewall />)} />
         <Route path="admin/updates" element={admin(<Updates />)} />
         <Route path="admin/integrations" element={admin(<Integrations />)} />
         <Route path="admin/settings" element={admin(<Settings />)} />
