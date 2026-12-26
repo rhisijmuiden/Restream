@@ -36,7 +36,7 @@
     "ftp-srv": "^4.6.3",
     "smtp-server": "^3.21.4",
     "tsx": "^4.23.15",
-    "typescript": "^5.9.3",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.0",
     "ws": "^8.22.2"
   }
