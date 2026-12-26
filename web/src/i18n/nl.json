@@ -2083,7 +2083,7 @@
     "webTitle": "Console en spelers",
     "webWarnTitle": "Let op: hiermee bereik je de console",
     "webLockOut": "Je sluit jezelf buiten",
-    "webWarn": "Beperk webtoegang alleen tot adressen waar je zeker van bent. Spelers en embeds op andere websites laden ook via deze poorten.",
+    "webWarn": "Beperk webtoegang alleen tot adressen waar je zeker van bent. Spelers en embeds op andere websites laden ook via poort 443. Poort 80 blijft altijd open: die stuurt alleen door naar HTTPS en laat Let's Encrypt het certificaat verlengen.",
     "yourIp": "Jouw adres zoals de server het ziet:",
     "addMyIp": "Mijn adres toevoegen",
     "viewersTitle": "Kijkers en ping",

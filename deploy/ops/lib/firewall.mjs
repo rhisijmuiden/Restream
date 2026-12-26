@@ -83,7 +83,9 @@ export function generateRuleset(config, ports) {
   // locked itself out could still confirm over its open keep-alive/HTTP/2 connection, and the rollback timer would
   // never step in. Only when sources are set (an empty list means everyone).
   const ssh = portExpr(ports.ssh);
-  const web = `tcp dport { ${ports.http}, ${ports.https} }`;
+  // Port 80 stays open for everyone: nginx only answers Let's Encrypt's HTTP-01 challenges and redirects there,
+  // and Let's Encrypt validates from addresses nobody can list. `web.sources` limits 443, the console itself.
+  const web = `tcp dport ${ports.https}`;
   for (const [base, cidrs, match] of [['ssh', config.ssh.sources, `tcp dport ${ssh}`], ['web', config.web.sources, web]]) {
     if (!cidrs.length) continue;
     const s = set(base, cidrs);
@@ -121,7 +123,8 @@ export function generateRuleset(config, ports) {
   }
   fromSources('ssh', config.ssh.sources, `tcp dport ${ssh}`);
 
-  // Web console and playback (80 for Let's Encrypt and the redirect, 443).
+  // Web: 80 (Let's Encrypt and the redirect) for everyone, 443 (console and playback) from the allowed sources.
+  rules.push(`    tcp dport ${ports.http} accept`);
   fromSources('web', config.web.sources, web);
 
   // Ingest: from anywhere, or only from trusted sources (nothing when the trusted list is empty).

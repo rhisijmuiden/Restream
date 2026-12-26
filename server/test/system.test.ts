@@ -492,7 +492,8 @@ describe('nftables ruleset', () => {
     expect(script).toContain('elements = { 203.0.113.10 }');
     expect(script).not.toMatch(/^\s+tcp dport 1935 accept/m);
     expect(script).not.toContain('th dport 8189');
-    expect(script).toContain('tcp dport { 80, 443 } accept');
+    expect(script).toContain('tcp dport 80 accept');
+    expect(script).toContain('tcp dport 443 accept');
   });
 
   it('adds custom rules (deny before accepts, disabled rules left out)', () => {
@@ -500,7 +501,7 @@ describe('nftables ruleset', () => {
     expect(script).toContain('meta l4proto { tcp, udp } th dport 25 counter drop');
     expect(script).not.toContain('5000');
     const lines = script.split('\n');
-    expect(lines.findIndex((l) => l.includes('th dport 25'))).toBeLessThan(lines.findIndex((l) => l.includes('tcp dport { 80, 443 }')));
+    expect(lines.findIndex((l) => l.includes('th dport 25'))).toBeLessThan(lines.findIndex((l) => l.includes('tcp dport 443 accept')));
   });
 
   it('opens everything for the default config', () => {
@@ -524,17 +525,20 @@ describe('nftables ruleset', () => {
     const s = generateRuleset(validateFirewallConfig({ ...baseConfig(), web: { sources: ['192.0.2.0/24'] } }), ports);
     const lines = s.split('\n');
     const est = lines.indexOf('    ct state established,related accept');
-    expect(lines.indexOf('    ip saddr != @web_v4 tcp dport { 80, 443 } counter drop')).toBeGreaterThan(-1);
-    expect(lines.indexOf('    ip saddr != @web_v4 tcp dport { 80, 443 } counter drop')).toBeLessThan(est);
+    expect(lines.indexOf('    ip saddr != @web_v4 tcp dport 443 counter drop')).toBeGreaterThan(-1);
+    expect(lines.indexOf('    ip saddr != @web_v4 tcp dport 443 counter drop')).toBeLessThan(est);
     // No IPv6 source given: IPv6 to the console is closed too, not open.
-    expect(lines.indexOf('    meta nfproto ipv6 tcp dport { 80, 443 } counter drop')).toBeLessThan(est);
+    expect(lines.indexOf('    meta nfproto ipv6 tcp dport 443 counter drop')).toBeLessThan(est);
     // One set declaration per list, used by the drop and by the accept.
     expect(s.match(/set web_v4 \{/g)).toHaveLength(1);
-    expect(s).toContain('ip saddr @web_v4 tcp dport { 80, 443 } accept');
+    expect(s).toContain('ip saddr @web_v4 tcp dport 443 accept');
+    // Port 80 stays open for Let's Encrypt (HTTP-01) and the redirect, even with limited console sources.
+    expect(lines.indexOf('    tcp dport 80 accept')).toBeGreaterThan(est);
+    expect(s).not.toMatch(/tcp dport 80 counter drop/);
     // config1: SSH limited (v4 and v6 sets), console open to everyone: no pre-filter for 80/443.
     expect(script).toContain('    ip saddr != @ssh_v4 tcp dport { 22, 2222 } counter drop');
     expect(script).toContain('    ip6 saddr != @ssh_v6 tcp dport { 22, 2222 } counter drop');
-    expect(script).not.toContain('tcp dport { 80, 443 } counter drop');
+    expect(script).not.toContain('tcp dport 443 counter drop');
     expect(generateRuleset(validateFirewallConfig(baseConfig()), ports)).not.toContain('saddr !=');
   });
 

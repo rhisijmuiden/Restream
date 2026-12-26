@@ -2083,7 +2083,7 @@
     "webTitle": "Console and players",
     "webWarnTitle": "Careful: this is how you reach the console",
     "webLockOut": "You would lock yourself out",
-    "webWarn": "Limit web access only to addresses you're sure of. Players and embeds on other websites also load through these ports.",
+    "webWarn": "Limit web access only to addresses you're sure of. Players and embeds on other websites also load through port 443. Port 80 always stays open: it only redirects to HTTPS and lets Let's Encrypt renew the certificate.",
     "yourIp": "Your address as the server sees it:",
     "addMyIp": "Add my address",
     "viewersTitle": "Viewers and ping",

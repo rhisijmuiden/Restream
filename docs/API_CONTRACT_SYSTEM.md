@@ -137,7 +137,7 @@ trusted-servers list works even where nftables is not available.
 {
   "enabled": false,
   "ssh":    { "sources": [], "bruteForceProtection": true },     // sources: [] = from anywhere
-  "web":    { "sources": [] },                                   // 80 + 443
+  "web":    { "sources": [] },                                   // 443; 80 always stays open (Let's Encrypt HTTP-01, redirect)
   "ingest": { "rtmp": "any" | "trusted", "srt": "any" | "trusted" },
   "webrtc": { "open": true },                                    // viewers of the hotlink/embed (WebRTC media port)
   "icmp": true,
@@ -212,10 +212,10 @@ confirmation disables it for good (`ufw --force disable`, `systemctl disable --n
 
 ### Ruleset (deploy/ops/lib/firewall.mjs)
 Order in `chain input` (policy drop): loopback → blocked (drop, before established, so open connections are cut too)
-→ SSH and 80/443 from sources outside `ssh.sources` / `web.sources` (drop, only when the list is not empty; a family
+→ SSH and 443 from sources outside `ssh.sources` / `web.sources` (drop, only when the list is not empty; a family
 without entries is closed on that port) → established/related → invalid drop → ICMPv6 neighbour discovery and packet-too-big plus DHCPv6 replies (always,
 IPv6 breaks without them) → ICMP/ICMPv6 echo and errors (when `icmp`, rate limited) → custom deny rules → SSH
-brute-force limit (more than 10 new connections a minute per address) → SSH → 80/443 → RTMP/SRT (any or trusted)
+brute-force limit (more than 10 new connections a minute per address) → SSH → 80 (everyone) → 443 → RTMP/SRT (any or trusted)
 → WebRTC (udp+tcp) → custom allow rules → `counter name "dropped" drop`. IPv4 and IPv6 use separate named interval
 sets. `restream-cli firewall-enable` / `firewall-disable` (as root) apply without rollback timer: the wrapper runs the app
 as `restream` (`cli.js firewall-enable` saves the setting and prints the request as one line of JSON) and pipes that
