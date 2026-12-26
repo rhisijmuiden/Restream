@@ -4,9 +4,9 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { Boxes, HardDrive, Info, Package, ShieldAlert, Sparkles, TriangleAlert } from 'lucide-react';
 import { api, type SystemInfo } from '../lib/api';
-import { securityKey, upgradeOs, type SecurityReport } from '../lib/system';
+import { opsActive, securityKey, upgradeAll, upgradeOs, type SecurityReport } from '../lib/system';
 import { Badge, Button, ErrorText, Modal, Notice, PageHeader, Tabs, tabPanelProps } from '../components/ui';
-import { RestreamTab } from './updates/RestreamTab';
+import { RestreamTab, type RestreamStatus } from './updates/RestreamTab';
 import { SystemTab } from './updates/SystemTab';
 import { SecurityTab } from './updates/SecurityTab';
 import { ComponentsTab } from './updates/ComponentsTab';
@@ -14,12 +14,6 @@ import { useOpsRunner } from './updates/ops';
 
 const tabs = ['restream', 'system', 'security', 'components'] as const;
 type Tab = (typeof tabs)[number];
-
-/** "Update everything" outlives a page reload: the step and the helper id it started after. */
-const UPDATE_ALL = 'restream.updateAll';
-interface UpdateAll { phase: 'system' | 'restream'; after: string | null; channel: 'production' | 'test' | null }
-const readUpdateAll = (): UpdateAll | null => { try { return JSON.parse(sessionStorage.getItem(UPDATE_ALL) ?? 'null'); } catch { return null; } };
-const writeUpdateAll = (v: UpdateAll | null) => { try { if (v) sessionStorage.setItem(UPDATE_ALL, JSON.stringify(v)); else sessionStorage.removeItem(UPDATE_ALL); } catch { /* storage unavailable */ } };
 
 export function Updates() {
   const { t } = useTranslation();
@@ -32,40 +26,53 @@ export function Updates() {
   const ops = useOpsRunner();
   const os = ops.data;
   const info = useQuery({ queryKey: ['info'], queryFn: () => api<SystemInfo>('/api/system/info') });
-  const security = useQuery({ queryKey: securityKey, queryFn: () => api<SecurityReport>('/api/system/security'), enabled: !!os?.opsEnabled });
+  const security = useQuery({
+    queryKey: securityKey, queryFn: () => api<SecurityReport>('/api/system/security'), enabled: !!os?.opsEnabled,
+    // A scan that is queued or running (also one started elsewhere) refreshes the list until it is done.
+    refetchInterval: (q) => (q.state.data?.status.action === 'security-scan' && opsActive(q.state.data.status) ? 2000 : false),
+  });
 
   const [confirmAll, setConfirmAll] = useState(false);
-  const [all, setAll] = useState<UpdateAll | null>(readUpdateAll);
+  const [allId, setAllId] = useState<string | null>(null);
+  const [appStep, setAppStep] = useState<'waiting' | 'seen' | null>(null);
   const [allError, setAllError] = useState<unknown>(null);
+  const [starting, setStarting] = useState(false);
   const opsOff = os && !os.opsEnabled;
   const updaterOn = !!info.data?.updaterEnabled;
-
-  // Step 2 of "Update everything": once the system upgrade that started after `all.after` is done, update Restream.
   const st = os?.status;
+  // Step 2 is the existing Restream update; poll its status while it is ours to show.
+  const app = useQuery({
+    queryKey: ['update-status'],
+    queryFn: () => api<RestreamStatus>('/api/system/update/status'),
+    refetchInterval: appStep ? 2000 : false,
+    enabled: !!appStep,
+  });
+
+  // "Update everything" runs on the server (helper action upgrade-all): system packages, then the Restream update.
+  const systemStep = st?.action === 'upgrade-all' && opsActive(st);
   useEffect(() => {
-    if (!all || all.phase !== 'system' || !st) return;
-    if ((st.id ?? null) === all.after || st.state === 'running') return;
-    if (st.state === 'failed' || !updaterOn || !all.channel) {
-      writeUpdateAll(null); setAll(null);
-      if (st.state === 'failed') setAllError(new Error('system_upgrade_failed'));
-      return;
+    if (!allId || st?.id !== allId) return;
+    if (st.state === 'success') {
+      setAllId(null);
+      if (updaterOn) { setAppStep('waiting'); void qc.invalidateQueries({ queryKey: ['update-status'] }); setTab('restream'); }
     }
-    const next: UpdateAll = { ...all, phase: 'restream' };
-    writeUpdateAll(next); setAll(next);
-    api('/api/system/update', { method: 'POST', body: { channel: all.channel } })
-      .then(() => { void qc.invalidateQueries({ queryKey: ['update-status'] }); setTab('restream'); })
-      .catch((err) => setAllError(err))
-      .finally(() => { writeUpdateAll(null); setAll(null); });
+    if (st.state === 'failed') { setAllId(null); setAllError(new Error('system_upgrade_failed')); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [st, all, updaterOn]);
+  }, [allId, st?.id, st?.state, updaterOn]);
+  const appState = app.data?.state;
+  useEffect(() => {
+    if (!appStep || !appState) return;
+    if (appState === 'queued' || appState === 'running') { if (appStep !== 'seen') setAppStep('seen'); } else if (appStep === 'seen') setAppStep(null);
+  }, [appStep, appState]);
 
   async function updateEverything() {
     setAllError(null);
-    const after = st?.id ?? null;
-    const ok = await ops.run(() => upgradeOs(false));
-    if (!ok) return;
-    const v: UpdateAll = { phase: 'system', after, channel: info.data?.channel ?? null };
-    writeUpdateAll(v); setAll(v);
+    setStarting(true);
+    // Without the Restream updater (development install) only the system packages can be updated.
+    const id = await ops.run(() => (updaterOn && info.data ? upgradeAll(info.data.channel) : upgradeOs(false)));
+    setStarting(false);
+    if (!id) return;
+    setAllId(id);
     setConfirmAll(false);
     setTab('system');
   }
@@ -89,17 +96,18 @@ export function Updates() {
     <>
       <PageHeader eyebrow={t('nav.administration')} title={t('updates.title')} subtitle={t('system.pageSubtitle')}
         actions={(
-          <Button variant="primary" disabled={!os || opsOff || ops.busy || !!all} onClick={() => { ops.setError(null); setConfirmAll(true); }}>
+          <Button variant="primary" disabled={!os || opsOff || ops.busy || !!allId || !!appStep} onClick={() => { ops.setError(null); setConfirmAll(true); }}>
             <Package size={16} /> {t('system.updateAll')}
           </Button>
         )} />
 
       <div className="mb-6 flex flex-col gap-3 empty:hidden">
         <ErrorText error={allError} />
-        {all && (
+        {(systemStep || appStep) && (
           <Notice tone="accent" icon={<span className="block size-4 animate-spin rounded-full border-2 border-accent border-t-transparent" aria-hidden />}>
             <span className="font-medium">{t('system.updateAllRunning')}</span>
-            <span className="text-fg-2" aria-live="polite">{all.phase === 'system' ? t('system.updateAllStep1') : t('system.updateAllStep2')}</span>
+            <span className="text-fg-2" aria-live="polite">{systemStep ? t('system.updateAllStep1') : t('system.updateAllStep2')}</span>
+            {systemStep && st?.step && <span className="truncate font-mono text-xs text-fg-3">{st.step}</span>}
           </Notice>
         )}
         {opsOff && (tab === 'system' || tab === 'security') && (
@@ -116,7 +124,7 @@ export function Updates() {
         {tab === 'restream' && <RestreamTab />}
         {tab === 'system' && <SystemTab ops={ops} autoInstall={params.get('install') === '1'} onAutoInstallSeen={() => setTab('system')} />}
         {tab === 'security' && <SecurityTab ops={ops} report={security} onInstallFixes={() => setTab('system', { install: '1' })} />}
-        {tab === 'components' && <ComponentsTab os={os} loading={ops.os.isLoading} />}
+        {tab === 'components' && <ComponentsTab os={os} loading={ops.os.isLoading} onOpenRestream={() => setTab('restream')} />}
       </div>
 
       <Modal open={confirmAll} onClose={() => setConfirmAll(false)} title={t('system.updateAll')}>
@@ -134,11 +142,11 @@ export function Updates() {
             </span>
           </li>
         </ol>
-        <p className="flex items-start gap-2 text-xs leading-relaxed text-fg-3"><Info size={14} className="mt-0.5 shrink-0 text-accent" /> {t('system.updateAllKeepOpen')}</p>
+        <p className="flex items-start gap-2 text-xs leading-relaxed text-fg-3"><Info size={14} className="mt-0.5 shrink-0 text-accent" /> {t('system.updateAllOnServer')}</p>
         <ErrorText error={ops.error} />
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setConfirmAll(false)}>{t('common.cancel')}</Button>
-          <Button variant="primary" loading={ops.waiting && !!all} onClick={updateEverything}>{t('system.updateAllConfirm')}</Button>
+          <Button variant="primary" loading={starting} onClick={updateEverything}>{t('system.updateAllConfirm')}</Button>
         </div>
       </Modal>
     </>

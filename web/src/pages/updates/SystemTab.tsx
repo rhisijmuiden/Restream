@@ -10,7 +10,7 @@ import type { OpsRunner } from './ops';
 
 export function OpsProgress({ status, log, waiting }: { status: OpsStatus | undefined; log: string | undefined; waiting: boolean }) {
   const { t } = useTranslation();
-  const running = status?.state === 'running';
+  const running = status?.state === 'running' || status?.state === 'queued';
   const tone = waiting || running ? 'accent' : status?.state === 'success' ? 'ok' : status?.state === 'failed' ? 'danger' : 'neutral';
   const label = waiting ? t('system.state_waiting') : t(`system.state_${status?.state ?? 'idle'}`);
   return (
@@ -39,6 +39,7 @@ export function SystemTab({ ops, autoInstall, onAutoInstallSeen }: { ops: OpsRun
   const [install, setInstall] = useState<'all' | 'security' | null>(null);
   const [reboot, setReboot] = useState(false);
   const [rebooting, setRebooting] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [auto, setAuto] = useState<AutoUpdates | null>(null);
   const [autoState, setAutoState] = useState<{ busy?: boolean; ok?: boolean; error?: unknown }>({});
 
@@ -116,7 +117,7 @@ export function SystemTab({ ops, autoInstall, onAutoInstallSeen }: { ops: OpsRun
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,3fr)]">
         <Card eyebrow={os.checkedAt ? t('system.checkedAt', { time: formatDate(os.checkedAt) }) : t('system.neverChecked')} title={t('system.packagesTitle')}
           actions={(
-            <Button disabled={off || ops.busy} loading={ops.waiting && ops.data?.status.action !== 'os-upgrade'} onClick={() => ops.run(checkOs)}>
+            <Button disabled={off || ops.busy} loading={checking || (ops.busy && os.status.action === 'os-check')} onClick={async () => { setChecking(true); await ops.run(checkOs); setChecking(false); }}>
               <RefreshCw size={16} /> {t('system.check')}
             </Button>
           )}>
@@ -179,7 +180,7 @@ export function SystemTab({ ops, autoInstall, onAutoInstallSeen }: { ops: OpsRun
           <Card eyebrow={t('system.serverEyebrow')} title={os.os?.name ?? '—'}>
             <KeyValue items={[
               [t('system.kernel'), os.os?.kernel ?? '—'],
-              [t('system.virtualization'), os.os ? t(`system.virt_${os.os.virtualization}`, { defaultValue: os.os.virtualization }) : '—'],
+              [t('system.virtualization'), os.os?.virtualization ? t(`system.virt_${os.os.virtualization}`, { defaultValue: os.os.virtualization }) : '—'],
               [t('system.arch'), os.os?.arch ?? '—'],
             ]} />
             {lxc && (

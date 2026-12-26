@@ -398,12 +398,15 @@
     "linkedin_no_video": "LinkedIn has not received usable video yet. Check that the feed is H.264 at most 1080p30 (Transcode does this) and that outgoing port 2935 is open.",
     "no_linkedin_pages": "This LinkedIn account administers no company pages. Connect the profile instead, or ask a page administrator to connect.",
     "ops_unavailable": "This installation has no system helper. Run restream-update on the server once.",
-    "ops_busy": "Another system task is still running. Wait until it has finished.",
+    "ops_busy": "Another system task is running, or a firewall change is waiting for confirmation. Try again shortly.",
     "would_lock_out": "Your own address is not on the web access list, so applying would lock you out.",
     "nothing_to_confirm": "There is no firewall change waiting for confirmation.",
     "invalid_config": "Some firewall settings are not valid. Check the marked items.",
     "port_reserved": "That port is used by Restream itself and can't be blocked.",
-    "system_upgrade_failed": "Updating the system packages failed, so Restream was not updated. See the log on the System tab."
+    "system_upgrade_failed": "Updating the system packages failed, so Restream was not updated. See the log on the System tab.",
+    "firewall_unsupported": "This server can’t run the firewall (nftables is not available).",
+    "not_loaded_yet": "The firewall rules are still being loaded.",
+    "confirm_required": "Confirm the restart first."
   },
   "time": {
     "seconds": "{{n}}s",
@@ -1891,7 +1894,6 @@
     "updateAllStep2Title": "Restream",
     "updateAllStep2Text": "Latest {{channel}} build. Restream restarts for a few seconds; live streams are interrupted.",
     "updateAllNoUpdater": "Skipped: the Restream updater is not installed on this server.",
-    "updateAllKeepOpen": "Keep this page open until both steps have finished.",
     "updateAllConfirm": "Start updating",
     "updateAllRunning": "Updating everything",
     "updateAllStep1": "Step 1 of 2: installing system packages…",
@@ -1981,7 +1983,10 @@
     "compSystem": "With system packages",
     "compUpdate": "Update to {{latest}}",
     "compPinned": "Expected {{latest}}",
-    "compMissing": "Not found"
+    "compMissing": "Not found",
+    "state_queued": "Queued…",
+    "compRestream": "Check on the Restream tab",
+    "updateAllOnServer": "The server does both steps itself; you can close this page."
   },
   "security": {
     "summaryTitle": "Known vulnerabilities",
@@ -2016,7 +2021,7 @@
     "dependencies": "Dependencies",
     "advisories": "Open advisories",
     "appText": "Restream's own packages are checked for advisories when each version is built. Update Restream on the first tab to get the latest fixes.",
-    "auditedAtBuild": "Checked at build time"
+    "dep_audited_at_build": "Checked at build time"
   },
   "firewall": {
     "title": "Firewall",
@@ -2127,8 +2132,8 @@
     "doneTitle": "Firewall applied",
     "doneText": "The new rules are active and will be loaded again after a restart.",
     "doneOffText": "The firewall is off. All ports are open.",
-    "rolledBackTitle": "Change reverted",
-    "rolledBackText": "The server got no confirmation in time and put the previous rules back. Check the web sources and try again.",
+    "rolledBackTitle": "Change not kept",
+    "rolledBackText": "The server put the previous rules back: it got no confirmation in time, or it could not load the new rules. Check the web sources and try again.",
     "err_cidr": "Enter an IPv4 or IPv6 address, optionally with a prefix such as /24.",
     "err_ports": "Enter a port from 1 to 65535, or a range such as 9100-9110.",
     "err_port_reserved": "Restream uses this port itself, so it can't be blocked.",
@@ -2137,6 +2142,8 @@
     "err_note_long": "Use at most {{note}} characters.",
     "err_too_many": "At most {{entries}} entries.",
     "err_duplicate": "This address is already on the list.",
-    "sourcePlaceholder": "IP or range, e.g. 10.0.0.0/8"
+    "sourcePlaceholder": "IP or range, e.g. 10.0.0.0/8",
+    "neverRanTitle": "Firewall state not known yet",
+    "neverRan": "The system helper has not reported on the firewall yet. It does so after its first task, for example when you apply the rules."
   }
 }

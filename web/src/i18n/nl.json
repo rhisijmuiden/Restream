@@ -398,12 +398,15 @@
     "linkedin_no_video": "LinkedIn heeft nog geen bruikbaar beeld ontvangen. Controleer dat de feed H.264 is van maximaal 1080p30 (Transcoderen doet dat) en dat uitgaande poort 2935 open staat.",
     "no_linkedin_pages": "Dit LinkedIn-account beheert geen bedrijfspagina's. Koppel in plaats daarvan het profiel, of vraag een paginabeheerder om te koppelen.",
     "ops_unavailable": "Deze installatie heeft geen systeemhelper. Voer één keer restream-update uit op de server.",
-    "ops_busy": "Er loopt nog een andere systeemtaak. Wacht tot die klaar is.",
+    "ops_busy": "Er loopt een andere systeemtaak, of een firewallwijziging wacht op bevestiging. Probeer het zo opnieuw.",
     "would_lock_out": "Je eigen adres staat niet in de lijst voor webtoegang, dus toepassen sluit je buiten.",
     "nothing_to_confirm": "Er wacht geen firewallwijziging op bevestiging.",
     "invalid_config": "Sommige firewallinstellingen kloppen niet. Bekijk de gemarkeerde onderdelen.",
     "port_reserved": "Die poort gebruikt Restream zelf; je kunt hem niet blokkeren.",
-    "system_upgrade_failed": "Het bijwerken van de systeempakketten is mislukt, dus Restream is niet bijgewerkt. Bekijk de log op het tabblad Systeem."
+    "system_upgrade_failed": "Het bijwerken van de systeempakketten is mislukt, dus Restream is niet bijgewerkt. Bekijk de log op het tabblad Systeem.",
+    "firewall_unsupported": "Deze server kan de firewall niet draaien (nftables is niet beschikbaar).",
+    "not_loaded_yet": "De firewallregels worden nog geladen.",
+    "confirm_required": "Bevestig eerst de herstart."
   },
   "time": {
     "seconds": "{{n}}s",
@@ -1891,7 +1894,6 @@
     "updateAllStep2Title": "Restream",
     "updateAllStep2Text": "Nieuwste build van het kanaal {{channel}}. Restream herstart een paar seconden; live streams worden onderbroken.",
     "updateAllNoUpdater": "Overgeslagen: de Restream-updater is niet geïnstalleerd op deze server.",
-    "updateAllKeepOpen": "Laat deze pagina open tot beide stappen klaar zijn.",
     "updateAllConfirm": "Bijwerken starten",
     "updateAllRunning": "Alles wordt bijgewerkt",
     "updateAllStep1": "Stap 1 van 2: systeempakketten installeren…",
@@ -1981,7 +1983,10 @@
     "compSystem": "Via systeempakketten",
     "compUpdate": "Bijwerken naar {{latest}}",
     "compPinned": "Verwacht {{latest}}",
-    "compMissing": "Niet gevonden"
+    "compMissing": "Niet gevonden",
+    "state_queued": "In de wachtrij…",
+    "compRestream": "Controleren op tabblad Restream",
+    "updateAllOnServer": "De server doet beide stappen zelf; je kunt deze pagina sluiten."
   },
   "security": {
     "summaryTitle": "Bekende kwetsbaarheden",
@@ -2016,7 +2021,7 @@
     "dependencies": "Afhankelijkheden",
     "advisories": "Openstaande meldingen",
     "appText": "De eigen pakketten van Restream worden bij het bouwen van elke versie gecontroleerd. Werk Restream bij op het eerste tabblad voor de nieuwste oplossingen.",
-    "auditedAtBuild": "Gecontroleerd bij het bouwen"
+    "dep_audited_at_build": "Gecontroleerd bij het bouwen"
   },
   "firewall": {
     "title": "Firewall",
@@ -2127,8 +2132,8 @@
     "doneTitle": "Firewall toegepast",
     "doneText": "De nieuwe regels zijn actief en worden na een herstart opnieuw geladen.",
     "doneOffText": "De firewall staat uit. Alle poorten zijn open.",
-    "rolledBackTitle": "Wijziging teruggedraaid",
-    "rolledBackText": "De server kreeg niet op tijd een bevestiging en heeft de vorige regels teruggezet. Controleer de webbronnen en probeer het opnieuw.",
+    "rolledBackTitle": "Wijziging niet behouden",
+    "rolledBackText": "De server heeft de vorige regels teruggezet: er kwam niet op tijd een bevestiging, of de nieuwe regels konden niet worden geladen. Controleer de webbronnen en probeer het opnieuw.",
     "err_cidr": "Vul een IPv4- of IPv6-adres in, eventueel met een prefix zoals /24.",
     "err_ports": "Vul een poort van 1 tot 65535 in, of een bereik zoals 9100-9110.",
     "err_port_reserved": "Restream gebruikt deze poort zelf; je kunt hem niet blokkeren.",
@@ -2137,6 +2142,8 @@
     "err_note_long": "Gebruik maximaal {{note}} tekens.",
     "err_too_many": "Maximaal {{entries}} items.",
     "err_duplicate": "Dit adres staat al in de lijst.",
-    "sourcePlaceholder": "IP of bereik, bijv. 10.0.0.0/8"
+    "sourcePlaceholder": "IP of bereik, bijv. 10.0.0.0/8",
+    "neverRanTitle": "Status van de firewall nog onbekend",
+    "neverRan": "De systeemhelper heeft nog niets over de firewall gemeld. Dat doet hij na zijn eerste taak, bijvoorbeeld als je de regels toepast."
   }
 }

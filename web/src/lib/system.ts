@@ -5,9 +5,9 @@ import { api } from './api';
 
 // ── System packages ────────────────────────────────────────────────────────────
 
-export type OpsAction = 'os-check' | 'os-upgrade' | 'reboot' | 'auto-updates' | 'security-scan' | 'firewall-apply' | 'firewall-confirm' | 'firewall-disable';
+export type OpsAction = 'os-check' | 'os-upgrade' | 'reboot' | 'auto-updates' | 'security-scan' | 'firewall-apply' | 'firewall-confirm' | 'firewall-disable' | 'upgrade-all';
 export interface OpsStatus {
-  id?: string; action?: OpsAction; state: 'idle' | 'running' | 'success' | 'failed';
+  id?: string; action?: OpsAction; state: 'idle' | 'queued' | 'running' | 'success' | 'failed';
   step?: string; startedAt?: string; finishedAt?: string; message?: string;
 }
 export interface OsPackage { name: string; current: string; candidate: string; security: boolean; origin: string }
@@ -16,7 +16,7 @@ export interface OsComponent { id: ComponentId | string; version: string | null;
 export interface AutoUpdates { enabled: boolean; securityOnly: boolean; rebootTime: string | null }
 export interface OsInfo {
   opsEnabled: boolean;
-  os: { name: string; kernel: string; virtualization: string; arch: string } | null;
+  os: { name: string; kernel: string; virtualization: string | null; arch: string } | null;
   checkedAt: string | null;
   packages: OsPackage[];
   securityCount: number;
@@ -30,19 +30,24 @@ export interface OsInfo {
 
 export const osKey = ['system-os'] as const;
 
-/** The OS state; polled every 2 s while a helper action runs or while `watch` is set. */
+export const opsActive = (s: OpsStatus | undefined) => s?.state === 'queued' || s?.state === 'running';
+
+/** The OS state; polled every 2 s while a helper action is queued or runs, or while `watch` is set. */
 export function useOs(watch = false) {
   return useQuery({
     queryKey: osKey,
     queryFn: () => api<OsInfo>('/api/system/os'),
-    refetchInterval: (q) => (watch || q.state.data?.status.state === 'running' ? 2000 : false),
+    refetchInterval: (q) => (watch || opsActive(q.state.data?.status) ? 2000 : false),
   });
 }
 
-export const checkOs = () => api('/api/system/os/check', { method: 'POST' });
-export const upgradeOs = (securityOnly: boolean) => api('/api/system/os/upgrade', { method: 'POST', body: { securityOnly } });
-export const rebootOs = () => api('/api/system/os/reboot', { method: 'POST', body: { confirm: 'reboot' } });
-export const saveAutoUpdates = (a: AutoUpdates) => api('/api/system/os/auto-updates', { method: 'PUT', body: a });
+/** Every helper request answers with its id; status.json carries the same id. */
+export interface OpsRequest { ok: true; id: string }
+export const checkOs = () => api<OpsRequest>('/api/system/os/check', { method: 'POST' });
+export const upgradeOs = (securityOnly: boolean) => api<OpsRequest>('/api/system/os/upgrade', { method: 'POST', body: { securityOnly } });
+export const upgradeAll = (channel: 'production' | 'test') => api<OpsRequest>('/api/system/upgrade-all', { method: 'POST', body: { channel } });
+export const rebootOs = () => api<OpsRequest>('/api/system/os/reboot', { method: 'POST', body: { confirm: 'reboot' } });
+export const saveAutoUpdates = (a: AutoUpdates) => api<OpsRequest>('/api/system/os/auto-updates', { method: 'PUT', body: a });
 
 // ── Security scan ──────────────────────────────────────────────────────────────
 
@@ -52,9 +57,10 @@ export interface SecurityReport {
   scannedAt: string | null;
   os: { total: number; fixable: number; items: CveItem[] };
   app: { node: string; dependencies: string; advisories: unknown[] };
+  status: OpsStatus;
 }
 export const securityKey = ['system-security'] as const;
-export const scanSecurity = () => api('/api/system/security/scan', { method: 'POST' });
+export const scanSecurity = () => api<OpsRequest>('/api/system/security/scan', { method: 'POST' });
 export const cveUrl = (cve: string) => `https://security-tracker.debian.org/tracker/${encodeURIComponent(cve)}`;
 
 // ── Firewall ───────────────────────────────────────────────────────────────────
@@ -80,14 +86,16 @@ export interface FirewallPorts { ssh: number[]; http: number; https: number; rtm
 export interface FirewallResponse { config: FirewallConfig; ports: FirewallPorts; clientIp: string }
 export interface FirewallStatus {
   opsEnabled: boolean;
-  supported: boolean;
+  /** null = the helper has never run, so it is not known yet. */
+  supported: boolean | null;
   active: boolean;
-  pending: { confirmBefore: string } | null;
+  /** loadedAt null = the helper has not loaded the rules yet (confirmBefore is then an estimate). */
+  pending: { confirmBefore: string; loadedAt: string | null } | null;
   appliedAt: string | null;
   appliedHash: string | null;
   configHash: string | null;
   otherFirewall: 'ufw' | 'firewalld' | null;
-  counters: { dropped: number } | null;
+  counters: { dropped: number | null } | null;
   message: string;
 }
 
@@ -98,8 +106,9 @@ export const saveFirewall = (config: FirewallConfig) => {
   return api<{ config: FirewallConfig }>('/api/firewall', { method: 'PUT', body });
 };
 export const applyFirewall = (enabled: boolean, force = false) =>
-  api<{ ok: true; confirmBefore: string | null }>('/api/firewall/apply', { method: 'POST', body: { enabled, force } });
-export const confirmFirewall = () => api('/api/firewall/confirm', { method: 'POST' });
+  api<{ ok: true; id: string; confirmBefore: string | null }>('/api/firewall/apply', { method: 'POST', body: { enabled, force } });
+export const confirmFirewall = () => api<OpsRequest>('/api/firewall/confirm', { method: 'POST' });
+export const firewallStatus = () => api<FirewallStatus>('/api/firewall/status');
 
 // ── Validation (same rules as the contract) ────────────────────────────────────
 
@@ -155,12 +164,17 @@ export function reservedPorts(p: FirewallPorts) {
   return [...p.ssh, p.http, p.https, p.rtmp, p.srt, p.webrtc];
 }
 
-export function hitsReserved(ports: string, p: FirewallPorts) {
+/** Whether a port or range "a-b" covers port `n`. */
+export function coversPort(ports: string, n: number) {
   const m = /^(\d+)(?:-(\d+))?$/.exec(ports.trim());
   if (!m) return false;
   const a = Number(m[1]);
   const b = m[2] ? Number(m[2]) : a;
-  return reservedPorts(p).some((r) => r >= a && r <= b);
+  return n >= a && n <= b;
+}
+
+export function hitsReserved(ports: string, p: FirewallPorts) {
+  return reservedPorts(p).some((r) => coversPort(ports, r));
 }
 
 /** Whether `ip` falls inside one of `sources` (IPv4 only; IPv6 is compared as text). */

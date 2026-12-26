@@ -1,54 +1,53 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { securityKey, useOs, type OsInfo } from '../../lib/system';
+import { opsActive, securityKey, useOs, type OpsRequest, type OsInfo } from '../../lib/system';
 
 export interface OpsRunner {
   os: ReturnType<typeof useOs>;
   data: OsInfo | undefined;
-  /** A request was sent but the helper has not picked it up yet. */
+  /** The id of the request this page sent and is following, until the helper reports it finished. */
+  sentId: string | null;
+  /** Our request was sent but status.json does not show it yet. */
   waiting: boolean;
-  /** Waiting or running: no new action can start. */
+  /** Our request or any other helper action is queued or running: no new action can start. */
   busy: boolean;
-  /** The id the helper had before the last request, to recognise when that request finished. */
-  sentAfter: string | null | undefined;
   error: unknown;
   setError: (e: unknown) => void;
-  run: (fn: () => Promise<unknown>) => Promise<boolean>;
+  run: (fn: () => Promise<OpsRequest>) => Promise<string | null>;
 }
 
 /**
- * Runs a helper action and follows it: the request goes in, then status.json is polled until the helper
- * reports a new id that is no longer running. The POST returns no id, so the previous id is the marker.
+ * Runs a helper action and follows it: every request answers with its id and status.json carries the same id,
+ * so the page knows when *its* request finished.
  */
 export function useOpsRunner(): OpsRunner {
   const qc = useQueryClient();
-  const [sentAfter, setSentAfter] = useState<string | null | undefined>(undefined);
+  const [sentId, setSentId] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const os = useOs(sentAfter !== undefined);
+  const os = useOs(sentId !== null);
   const st = os.data?.status;
-  const waiting = sentAfter !== undefined && (st?.id ?? null) === sentAfter;
+  const ours = !!sentId && st?.id === sentId;
+  const waiting = !!sentId && !ours;
 
   useEffect(() => {
-    if (sentAfter === undefined || !st) return;
-    if ((st.id ?? null) !== sentAfter && st.state !== 'running') {
-      setSentAfter(undefined);
+    if (ours && (st?.state === 'success' || st?.state === 'failed')) {
+      setSentId(null);
       void qc.invalidateQueries({ queryKey: securityKey });
     }
-  }, [st, sentAfter, qc]);
+  }, [ours, st?.state, qc]);
 
-  async function run(fn: () => Promise<unknown>) {
+  async function run(fn: () => Promise<OpsRequest>) {
     setError(null);
-    const before = st?.id ?? null;
     try {
-      await fn();
-      setSentAfter(before);
+      const res = await fn();
+      setSentId(res.id);
       void os.refetch();
-      return true;
+      return res.id;
     } catch (err) {
       setError(err);
-      return false;
+      return null;
     }
   }
 
-  return { os, data: os.data, waiting, busy: waiting || st?.state === 'running', sentAfter, error, setError, run };
+  return { os, data: os.data, sentId, waiting, busy: waiting || opsActive(st), error, setError, run };
 }

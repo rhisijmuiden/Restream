@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { clsx } from 'clsx';
 import { ExternalLink, Radar, ShieldCheck, Wrench } from 'lucide-react';
 import { formatDate } from '../../lib/format';
-import { cveUrl, scanSecurity, type SecurityReport, type Severity } from '../../lib/system';
+import { cveUrl, opsActive, scanSecurity, type SecurityReport, type Severity } from '../../lib/system';
 import { Badge, Button, Card, ErrorText, KeyValue, Toggle } from '../../components/ui';
 import { OpsProgress } from './SystemTab';
 import type { OpsRunner } from './ops';
@@ -25,14 +25,16 @@ export function SecurityTab({ ops, report, onInstallFixes }: { ops: OpsRunner; r
     return m;
   }, [r]);
   const items = (r?.os.items ?? []).filter((i) => !onlyFixable || i.fixed);
-  const scanning = ops.busy && (ops.waiting || ops.data?.status.action === 'security-scan');
+  const [starting, setStarting] = useState(false);
+  const status = ops.data?.status ?? r?.status;
+  const scanning = starting || (status?.action === 'security-scan' && opsActive(status));
 
   return (
     <div className="flex flex-col gap-6">
       <ErrorText error={ops.error ?? report.error} />
 
       <Card eyebrow={r?.scannedAt ? t('security.scannedAt', { time: formatDate(r.scannedAt) }) : t('security.neverScanned')} title={t('security.summaryTitle')}
-        actions={<Button disabled={off || ops.busy} loading={scanning} onClick={() => ops.run(scanSecurity)}><Radar size={16} /> {scanning ? t('security.scanning') : t('security.scan')}</Button>}>
+        actions={<Button disabled={off || ops.busy} loading={scanning} onClick={async () => { setStarting(true); await ops.run(scanSecurity); setStarting(false); }}><Radar size={16} /> {scanning ? t('security.scanning') : t('security.scan')}</Button>}>
         {!r?.scannedAt ? (
           <p className="text-sm leading-relaxed text-fg-2">{t('security.scanFirst')}</p>
         ) : (
@@ -128,7 +130,7 @@ export function SecurityTab({ ops, report, onInstallFixes }: { ops: OpsRunner; r
           <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <KeyValue items={[
               ['Node.js', r.app.node],
-              [t('security.dependencies'), r.app.dependencies === 'audited at build time' ? t('security.auditedAtBuild') : r.app.dependencies],
+              [t('security.dependencies'), t(`security.dep_${r.app.dependencies}`, { defaultValue: r.app.dependencies })],
               [t('security.advisories'), String(r.app.advisories.length)],
             ]} />
             <p className="text-xs leading-relaxed text-fg-3">{t('security.appText')}</p>

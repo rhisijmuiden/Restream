@@ -8,8 +8,8 @@ import {
 import { api, ApiError } from '../lib/api';
 import { formatDate } from '../lib/format';
 import {
-  applyFirewall, confirmFirewall, firewallKey, firewallStatusKey, hitsReserved, ipInSources, isCidr, isPorts, LIMITS, newId, saveFirewall, validateFirewall,
-  type BlockedAddress, type CustomRule, type FirewallConfig, type FirewallPorts, type FirewallResponse, type FirewallStatus, type IngestMode, type TrustedServer,
+  applyFirewall, confirmFirewall, coversPort, firewallKey, firewallStatusKey, hitsReserved, ipInSources, isCidr, isPorts, LIMITS, newId, saveFirewall, validateFirewall,
+  firewallStatus, type BlockedAddress, type CustomRule, type FirewallConfig, type FirewallPorts, type FirewallResponse, type FirewallStatus, type IngestMode, type TrustedServer,
 } from '../lib/system';
 import { Badge, Button, Card, ErrorText, Field, Input, Modal, Notice, PageHeader, Select, Toggle } from '../components/ui';
 import { CountdownRing, InlineError, Segmented, SourceList, useIssueText } from '../components/firewall';
@@ -45,44 +45,64 @@ export function Firewall() {
   const [editBlocked, setEditBlocked] = useState<BlockedAddress | null>(null);
   const [editRule, setEditRule] = useState<CustomRule | null>(null);
   const issueText = useIssueText();
+  /** The deadline of the change this page confirmed, so a status that still shows it does not start over. */
+  const confirmed = useRef<string | null>(null);
 
   useEffect(() => { if (q.data && !form) setForm(q.data.config); }, [q.data, form]);
 
   // An apply is waiting for its confirm (e.g. after a reload): confirm it, reaching the server is the proof.
   const st = status.data;
   useEffect(() => {
-    if (st?.pending && !flow) startWaiting(form?.enabled ?? true, st.pending.confirmBefore);
+    if (st?.pending && !flow && st.pending.confirmBefore !== confirmed.current) startWaiting(form?.enabled ?? true, st.pending.confirmBefore);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [st?.pending]);
 
-  // The confirm loop: every 2 s until it succeeds or the rollback deadline passes.
+  // The confirm loop: wait until the helper has loaded the rules (pending.loadedAt), then confirm; until the deadline.
   const flowRef = useRef(flow);
+
   flowRef.current = flow;
   useEffect(() => {
     if (flow?.step !== 'waiting') return;
     let stop = false;
     const tick = setInterval(() => setNow(Date.now()), 250);
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const finish = (next: Flow) => {
+      setFlow(next); setFlowHidden(false);
+      void qc.invalidateQueries({ queryKey: firewallStatusKey });
+      void qc.invalidateQueries({ queryKey: firewallKey });
+    };
     const attempt = async () => {
+      const started = Date.now();
       while (!stop && flowRef.current?.step === 'waiting') {
-        if (Date.now() > flow.deadline + 3000) {
-          setFlow({ step: 'rolledBack' }); setFlowHidden(false);
-          void qc.invalidateQueries({ queryKey: firewallStatusKey });
+        const cur = flowRef.current;
+        if (Date.now() > cur.deadline + 3000) { finish({ step: 'rolledBack' }); return; }
+        let s: FirewallStatus | null = null;
+        try { s = await firewallStatus(); } catch { /* not reachable (yet): keep trying until the deadline */ }
+        if (stop) return;
+        if (s?.pending?.loadedAt) {
+          // The rules are loaded: take the helper's exact deadline (unless the clocks clearly differ), then confirm.
+          const exact = Date.parse(s.pending.confirmBefore);
+          if (Number.isFinite(exact) && exact > Date.now() && exact - Date.now() <= 120_000 && Math.abs(exact - cur.deadline) > 1000) {
+            setFlow({ ...cur, deadline: exact });
+          }
+          try {
+            await confirmFirewall();
+            confirmed.current = s.pending.confirmBefore;
+            if (!stop) finish({ step: 'done', enabled: cur.enabled });
+            return;
+          } catch (err) {
+            if (err instanceof ApiError && err.code === 'nothing_to_confirm') { finish({ step: 'rolledBack' }); return; }
+            // not_loaded_yet, ops_busy or no connection: try again.
+          }
+        } else if (s && !s.pending && Date.now() - started > 4000) {
+          // The helper finished without a pending change: it could not load the rules, or already reverted them.
+          finish({ step: 'rolledBack' });
           return;
         }
-        try {
-          await confirmFirewall();
-          if (stop) return;
-          setFlow({ step: 'done', enabled: flow.enabled }); setFlowHidden(false);
-          void qc.invalidateQueries({ queryKey: firewallStatusKey });
-          void qc.invalidateQueries({ queryKey: firewallKey });
-          return;
-        } catch {
-          // Not reachable yet, or the helper has not loaded the rules yet: try again.
-        }
-        await new Promise((r) => setTimeout(r, 2000));
+        await sleep(2000);
       }
     };
-    const first = setTimeout(attempt, 2000);
+    const first = setTimeout(attempt, 1000);
     return () => { stop = true; clearInterval(tick); clearTimeout(first); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flow?.step]);
@@ -97,8 +117,10 @@ export function Firewall() {
   const saved = q.data.config;
   const dirty = JSON.stringify(form) !== JSON.stringify(saved);
   const off = st ? !st.opsEnabled : false;
-  const unsupported = st ? !st.supported : false;
-  const unapplied = !!st && st.configHash !== st.appliedHash && (st.active || saved.enabled);
+  const unsupported = st?.supported === false;
+  const neverRan = !!st && st.opsEnabled && st.supported === null;
+  // The hashes leave out `enabled`, so they only mean something while the firewall is active.
+  const unapplied = !!st && st.active && st.configHash !== st.appliedHash;
   const issueCount = Object.keys(issues).length;
   const lockOut = form.web.sources.length > 0 && !!clientIp && !ipInSources(clientIp, form.web.sources);
 
@@ -126,7 +148,12 @@ export function Firewall() {
       setSave({ ok: true });
       setTimeout(() => setSave((s) => (s.ok ? {} : s)), 3500);
     } catch (error) {
-      if (error instanceof ApiError && error.issues) setServerIssues(Object.fromEntries(error.issues.map((i) => [i.path, i.message])));
+      if (error instanceof ApiError && error.issues) setServerIssues(Object.fromEntries(error.issues.map((i) => [i.path, issueCode(i.path, i.message)])));
+      if (error instanceof ApiError && error.code === 'port_reserved' && error.detail && form) {
+        // Mark the deny rule(s) that cover the reserved port the server named.
+        const marks = Object.fromEntries(form.rules.flatMap((r, i) => (r.action === 'deny' && coversPort(r.ports, Number(error.detail)) ? [[`rules.${i}.ports`, 'port_reserved']] : [])));
+        setServerIssues(marks);
+      }
       setSave({ error });
     }
   }
@@ -178,6 +205,12 @@ export function Firewall() {
             <span className="text-fg-2">{t('system.opsUnavailable')} <code className="font-mono text-[13px] text-fg">restream-update</code></span>
           </Notice>
         )}
+        {neverRan && (
+          <Notice tone="neutral" icon={<ShieldOff size={18} />}>
+            <span className="font-medium">{t('firewall.neverRanTitle')}</span>
+            <span className="text-fg-2">{t('firewall.neverRan')}</span>
+          </Notice>
+        )}
         {unsupported && (
           <Notice tone="neutral" icon={<ShieldOff size={18} />}>
             <span className="font-medium">{t('firewall.unsupportedTitle')}</span>
@@ -217,9 +250,9 @@ export function Firewall() {
             {st?.message && <p className="text-sm text-fg-2">{st.message}</p>}
           </div>
           <div className="flex w-full flex-col items-stretch gap-3 sm:w-auto sm:items-end">
-            {st?.counters && active && (
+            {typeof st?.counters?.dropped === 'number' && active && (
               <div className="flex items-baseline gap-2 sm:justify-end">
-                <span className="font-display text-3xl font-semibold tabular-nums">{st.counters.dropped.toLocaleString()}</span>
+                <span className="font-display text-3xl font-semibold tabular-nums">{st.counters!.dropped!.toLocaleString()}</span>
                 <span className="text-sm text-fg-2">{t('firewall.dropped')}</span>
               </div>
             )}
@@ -423,7 +456,7 @@ export function Firewall() {
             {save.error ? <div className="w-full"><ErrorText error={save.error} /></div> : null}
             {Object.keys(serverIssues).length > 0 && (
               <ul className="w-full list-disc pl-5 text-xs text-danger">
-                {Object.entries(serverIssues).map(([path, msg]) => <li key={path}><code className="font-mono">{path}</code>: {msg}</li>)}
+                {Object.entries(serverIssues).map(([path, msg]) => <li key={path}><code className="font-mono">{path}</code>: {issueText(msg)}</li>)}
               </ul>
             )}
           </div>
@@ -500,6 +533,16 @@ export function Firewall() {
         onSave={(v) => { set({ rules: v.id && form.rules.some((x) => x.id === v.id) ? form.rules.map((x) => (x.id === v.id ? v : x)) : [...form.rules, { ...v, id: newId() }] }); setEditRule(null); }} />
     </div>
   );
+}
+
+/** Turns a server issue into one of our codes where the field says what went wrong; else keeps its message. */
+function issueCode(path: string, message: string) {
+  const parts = path.split('.');
+  const last = parts[parts.length - 1] ?? '';
+  if (last === 'cidr' || (/^\d+$/.test(last) && parts[parts.length - 2] === 'sources')) return 'cidr';
+  if (last === 'ports') return 'ports';
+  if (last === 'note') return 'note_long';
+  return message;
 }
 
 function listIssues(issues: Record<string, string>, path: string, n: number) {
