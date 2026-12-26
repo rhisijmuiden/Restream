@@ -1,0 +1,96 @@
+name: Appliance ISO
+
+# Builds the Restream appliance ISO (Debian 13 installer with Restream pre-installed), installs it unattended in
+# QEMU and boots the result with BIOS and UEFI. On main and test it is published as a release asset:
+#   https://github.com/rhisijmuiden/restream/releases/download/iso-production/restream-production-debian-13-amd64.iso
+#   https://github.com/rhisijmuiden/restream/releases/download/iso-test/restream-test-debian-13-amd64.iso
+
+on:
+  push:
+    branches: [main, test]
+  pull_request:
+    paths:
+      - 'deploy/**'
+      - '.github/workflows/appliance-iso.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: appliance-iso-${{ github.ref }}
+  cancel-in-progress: true
+
+# The build runs as root and installs packages from the internet, so it gets a read-only token that is not left
+# in .git/config; only the publish job, which runs nothing from the build, may write.
+permissions:
+  contents: read
+
+jobs:
+  iso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      channel: ${{ steps.ch.outputs.channel }}
+      version: ${{ steps.ch.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Channel
+        id: ch
+        run: |
+          base="${GITHUB_BASE_REF:-${GITHUB_REF_NAME}}"
+          if [[ "$base" == "main" ]]; then echo "channel=production" >> "$GITHUB_OUTPUT"; else echo "channel=test" >> "$GITHUB_OUTPUT"; fi
+          echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq debootstrap debian-archive-keyring zstd squashfs-tools xorriso mtools \
+            grub-pc-bin grub-efi-amd64-bin qemu-system-x86 qemu-utils ovmf
+          ls -l /dev/kvm || echo "no KVM: the test runs slower"
+      - name: Build ISO
+        run: sudo deploy/iso/build-iso.sh --channel "${{ steps.ch.outputs.channel }}" --out dist
+      - name: Install and boot test (QEMU, BIOS and UEFI)
+        run: sudo deploy/iso/test-iso.sh "dist/restream-${{ steps.ch.outputs.channel }}-debian-13-amd64.iso"
+      - name: Keep the ISO (pull requests for a few days, the publish job reads it on main/test)
+        uses: actions/upload-artifact@v4
+        with:
+          name: restream-appliance-iso
+          path: dist/
+          retention-days: ${{ github.event_name == 'pull_request' && 5 || 1 }}
+          compression-level: 0
+
+  publish:
+    needs: iso
+    if: github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'test')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: restream-appliance-iso
+          path: dist/
+      - name: Publish release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ needs.iso.outputs.channel }}
+          VERSION: ${{ needs.iso.outputs.version }}
+        run: |
+          tag="iso-${CHANNEL}"
+          notes="Appliance ISO for Restream ${VERSION} (${CHANNEL} channel), built from ${GITHUB_SHA:0:7}: Debian 13 with Restream pre-installed.
+
+          Download:
+          https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/restream-${CHANNEL}-debian-13-amd64.iso
+
+          Boot it in a VM or write it to a USB stick for a physical server (BIOS or UEFI, Secure Boot off). The installer asks for the disk, network, host name, domain, administrator and root password, and needs no internet connection. On the first start Restream sets itself up; log in as root on the console to see the address, user name and password. See docs/INSTALL.md."
+          git tag -f "$tag" "$GITHUB_SHA"
+          git push -f origin "refs/tags/$tag"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --title "Appliance ISO ${VERSION} (${CHANNEL})" --notes "$notes"
+          else
+            extra=(); [[ "$CHANNEL" == test ]] && extra=(--prerelease)
+            gh release create "$tag" --title "Appliance ISO ${VERSION} (${CHANNEL})" --notes "$notes" "${extra[@]}"
+          fi
+          gh release upload "$tag" dist/*.iso dist/*.sha256 --clobber

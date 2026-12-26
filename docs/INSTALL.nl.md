@@ -2,13 +2,13 @@
 
 *English: [INSTALL.md](INSTALL.md)*
 
-Restream installeer je op een van twee manieren. Beide eindigen hetzelfde: je ziet **het adres, de gebruikersnaam en het wachtwoord** van de eerste beheerder, en verder niets. Bij de eerste keer inloggen kies je je eigen wachtwoord en stel je tweestapsverificatie in.
+Restream installeer je op een van drie manieren. Alle drie eindigen hetzelfde: je ziet **het adres, de gebruikersnaam en het wachtwoord** van de eerste beheerder, en verder niets. Bij de eerste keer inloggen kies je je eigen wachtwoord en stel je tweestapsverificatie in.
 
-| | Debian 13-server | Proxmox LXC-container |
-| --- | --- | --- |
-| Voor | Een VPS of een fysieke server | Een Proxmox VE 8.4- of 9-host |
-| Hoe | `install.sh`, met een wizard | CT-template via **Download from URL**, of het hulpscript |
-| Updates en kanaal wisselen | In de console (Info › Updates) | Hetzelfde: de container is een gewone Restream-installatie |
+| | Debian 13-server | Proxmox LXC-container | Appliance-ISO |
+| --- | --- | --- | --- |
+| Voor | Een VPS of een fysieke server | Een Proxmox VE 8.4- of 9-host | Elke VM (Proxmox, VMware, Hyper-V, VirtualBox) of een fysieke server |
+| Hoe | `install.sh`, met een wizard | CT-template via **Download from URL**, of het hulpscript | ISO starten, een paar vragen beantwoorden, klaar; geen internet nodig tijdens de installatie |
+| Updates en kanaal wisselen | In de console (Info › Updates) | Hetzelfde: de container is een gewone Restream-installatie | Hetzelfde |
 
 Aanbevolen voor één 1080p50-stream naar meerdere platforms: 4 vCPU, 8 GB RAM, 80 GB schijf, 100 Mbps upload of meer.
 
@@ -110,9 +110,50 @@ Het vraagt naar taal, kanaal, container-ID, hostnaam, cores, geheugen, schijf, o
 
 Om vanaf internet te streamen stuur je door naar de container: TCP 80 en 443 (console, Let's Encrypt), TCP 1935 (RTMP), UDP 8890 (SRT) en UDP+TCP 8189 (WebRTC), of de poorten die je koos.
 
+## 3. Appliance-ISO: een VM of een fysieke server
+
+Een Debian 13-installer met Restream al geïnstalleerd. Downloaden:
+
+```
+https://github.com/rhisijmuiden/restream/releases/download/iso-production/restream-production-debian-13-amd64.iso
+https://github.com/rhisijmuiden/restream/releases/download/iso-test/restream-test-debian-13-amd64.iso
+```
+
+Controleer hem met de `.sha256` ernaast. Daarna:
+
+- **VM**: koppel de ISO als cd en geef de VM een schijf van 80 GB (minstens 16 GB), 4 vCPU en 8 GB RAM. In Proxmox: upload de ISO naar *ISO Images* (of *Download from URL*), maak een VM met die ISO, OS-type Linux, SCSI- of VirtIO-schijf, VirtIO-netwerk; vink *QEMU Agent* aan, de ISO installeert `qemu-guest-agent`.
+- **Fysieke server**: zet de ISO op een USB-stick (`dd if=restream-…iso of=/dev/sdX bs=4M status=progress`, Rufus in DD-modus of balenaEtcher) en start daarvan op.
+
+Hij start met BIOS en met UEFI. **Secure Boot moet uit** (de bootloader is nog niet ondertekend). Het menu start *Install Restream* na 8 seconden; *safe graphics* helpt bij schermen die zwart blijven.
+
+De installer (Engels of Nederlands) vraagt naar:
+
+1. de **schijf**: die wordt volledig gewist. De USB-stick waarvan je opstartte wordt nooit aangeboden;
+2. het **netwerk**: DHCP, of een vast IP-adres met gateway en DNS;
+3. de **hostnaam** en een optioneel **domein** (met een domein vraagt Restream bij de eerste start een Let's Encrypt-certificaat aan; zonder gebruikt hij het IP-adres met een zelfondertekend certificaat);
+4. het **e-mailadres van de beheerder** en het **root-wachtwoord** van de machine;
+5. een samenvatting die zegt welke schijf gewist wordt. Pas na *Ja* begint hij.
+
+Kopiëren duurt een paar minuten. Haal het medium eruit en start opnieuw. Bij de eerste start richt de machine Restream in, in ongeveer twee minuten (eigen databasewachtwoord, app-sleutel, beheerder en certificaat; machines van dezelfde ISO delen niets). De console toont daarna het adres; **log in als root** om het adres, de gebruikersnaam en het wachtwoord te zien.
+
+De machine is een gewone Restream-installatie: `restream-setup` wijzigt later domein, HTTPS, kanaal en poorten, en updates werken vanuit de console. De netwerkinstellingen staan in `/etc/systemd/network/20-restream.network` (`networkctl` toont de status). SSH staat aan, root logt alleen in met een sleutel (standaard in Debian): zet je sleutel vanaf de console in `/root/.ssh/authorized_keys`. Om vanaf internet te streamen open of forward je TCP 80, 443, 1935, UDP 8890 en UDP+TCP 8189.
+
+### Zonder vragen (automatisering)
+
+Met kernelopties doet hij de hele installatie zonder vragen, bijvoorbeeld via PXE of een testpipeline (druk in het bootmenu op `e` om ze toe te voegen):
+
+```
+restream.auto=1 restream.disk=/dev/sda restream.lang=nl restream.hostname=restream
+restream.ip=192.0.2.10/24 restream.gw=192.0.2.1 restream.dns=192.0.2.1,1.1.1.1   (of restream.ip=dhcp, de standaard)
+restream.domain=live.voorbeeld.nl restream.email=admin@voorbeeld.nl
+restream.rootpw=… restream.finish=reboot|poweroff
+```
+
+`restream.disk` mag weg als de machine precies één schijf heeft. Zonder `restream.rootpw` wordt een willekeurig root-wachtwoord ingesteld en op de console getoond, en moet het bij de eerste login gewijzigd worden; `restream.rootpw` is voor iedereen op het live-systeem zichtbaar, dus gebruik het alleen in afgesloten netwerken.
+
 ## Updates en het productie-/testkanaal
 
-Beide manieren installeren Restream als git-checkout in `/opt/restream` met dezelfde updater. **Info › Updates** in de console zoekt naar updates, installeert ze en wisselt tussen productie (`main`) en test (`test`); een mislukte update wordt teruggedraaid. Vanuit de shell: `restream-update [--channel production|test]`. Een container van de testtemplate staat op het testkanaal; wisselen gaat in de console zoals op elke server.
+Alle drie installeren Restream als git-checkout in `/opt/restream` met dezelfde updater. **Info › Updates** in de console zoekt naar updates, installeert ze en wisselt tussen productie (`main`) en test (`test`); een mislukte update wordt teruggedraaid. Vanuit de shell: `restream-update [--channel production|test]`. Een container van de testtemplate staat op het testkanaal; wisselen gaat in de console zoals op elke server.
 
 ## Systeemupdates, beveiligingsscan en firewall
 
@@ -148,4 +189,12 @@ De GitHub-workflow `LXC template` bouwt hem bij elke push naar `main` en `test` 
 apt install debootstrap debian-archive-keyring zstd git curl
 deploy/lxc/build-template.sh --channel test --out dist/
 deploy/lxc/test-template.sh dist/restream-test-debian-13-amd64.tar.zst   # vereist systemd-container
+```
+
+De appliance-ISO bouwt de workflow `Appliance ISO` op dezelfde manier; die installeert hem ook zonder vragen in QEMU en start het resultaat met BIOS en UEFI:
+
+```bash
+apt install debootstrap debian-archive-keyring zstd git curl squashfs-tools xorriso mtools grub-pc-bin grub-efi-amd64-bin
+deploy/iso/build-iso.sh --channel test --out dist/
+deploy/iso/test-iso.sh dist/restream-test-debian-13-amd64.iso   # vereist qemu-system-x86, qemu-utils, ovmf
 ```
