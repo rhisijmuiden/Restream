@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased · Appliance ISO
+
+- **Appliance ISO**: a bootable Debian 13 installer with Restream pre-installed, for any VM or a physical server (BIOS and UEFI, CD or USB stick). A guided installer in English or Dutch asks for the disk, DHCP or a fixed IP address, host name, domain, administrator and root password, shows which disk it will erase, and installs without an internet connection. On its first start the machine creates its own secrets, administrator and certificate, like the CT template; logging in as root shows the address, user name and password.
+- Unattended install through kernel options (`restream.auto=1 restream.disk=…`), for PXE and pipelines.
+- Built per channel by the workflow `Appliance ISO`, installed unattended in QEMU and booted with BIOS and UEFI before it is published as a release asset (`iso-production`, `iso-test`). See [docs/INSTALL.md](docs/INSTALL.md#3-appliance-iso-a-vm-or-a-physical-server).
+
 ## 1.9.0 · WordPress plugin: your stream on your site the moment you go live
 
 - **WordPress plugin "Restream Live"**, downloadable from the new page **Broadcast › WordPress**. The download has the address of this Restream filled in, so it works as soon as it is activated (WordPress 6.5+, PHP 7.4+, English and Dutch).
