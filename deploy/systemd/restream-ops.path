@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for Restream system requests from the web console (packages, security scan, firewall)
+
+[Path]
+PathExists=/var/lib/restream/ops-request/request.json
+Unit=restream-ops.service
+
+[Install]
+WantedBy=multi-user.target
