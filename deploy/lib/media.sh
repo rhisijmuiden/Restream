@@ -61,7 +61,9 @@ ensure_media() {
     # shellcheck source=system.sh
     . "$app_dir/deploy/lib/system.sh"
     ensure_node || return 1
-    ensure_ops "$app_dir" "$etc_dir/restream.env" || return 1
+    SANDBOX_CHANGED=0
+    MEDIA_RESTART_DEFERRED=1 ensure_ops "$app_dir" "$etc_dir/restream.env" || return 1
+    (( ${SANDBOX_CHANGED:-0} )) && changed=1
   fi
   if ! command -v ffmpeg >/dev/null; then
     media_log "Installing FFmpeg"

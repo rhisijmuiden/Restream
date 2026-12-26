@@ -13,8 +13,17 @@ EnvironmentFile=/etc/restream/restream.env
 ExecStart=/usr/bin/node /opt/restream/server/dist/index.js
 Restart=always
 RestartSec=3
-# Hardening
+# Every output is an FFmpeg child with its own sockets and pipes.
+LimitNOFILE=65536
+# Recordings, backups and uploads are for the restream group only.
+UMask=0027
+# Hardening. The app writes only its data directory (recordings, backups, uploads) and /tmp (private).
+# FFmpeg, pg_dump/psql and tar run as children and need nothing more. No MemoryDenyWriteExecute: V8 needs a JIT.
+# PrivateDevices, ProtectClock, ProtectHostname and ProtectKernelLogs are in restream-sandbox.conf (a drop-in that
+# is only installed where the container allows them).
 NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
@@ -23,7 +32,11 @@ ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
 RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 LockPersonality=true
+SystemCallArchitectures=native
 
 [Install]
 WantedBy=multi-user.target

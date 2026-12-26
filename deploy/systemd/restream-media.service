@@ -11,8 +11,11 @@ ExecStart=/usr/local/bin/mediamtx /etc/restream-media/mediamtx.yml
 Restart=always
 RestartSec=2
 LimitNOFILE=65536
-# Hardening
+UMask=0027
+# Hardening (MediaMTX is a Go binary: no JIT, so writable memory is never executable). More in restream-sandbox.conf.
 NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
@@ -20,7 +23,12 @@ ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
 RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+MemoryDenyWriteExecute=true
 LockPersonality=true
+SystemCallArchitectures=native
 
 [Install]
 WantedBy=multi-user.target

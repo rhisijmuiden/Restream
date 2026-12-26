@@ -608,18 +608,8 @@ if [[ "$MODE" != "firstboot" ]]; then
   printf '{"version":"%s","commit":"%s","branch":"%s","builtAt":"%s"}\n' \
     "$(node -p "require('./package.json').version")" "$(git rev-parse HEAD)" "$BRANCH" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > build-info.json
 
-  cat > /usr/local/bin/restream-cli <<'EOF'
-#!/bin/sh
-# Restream maintenance: create-admin, reset-password, reset-2fa, migrate, backup, backups, restore,
-# firewall-enable, firewall-disable
-set -a; . /etc/restream/restream.env; set +a
-case "$1" in
-  # Written as root, so the ops helper accepts the firewall without the console's 60-second rollback timer.
-  firewall-enable|firewall-disable) exec /usr/bin/node /opt/restream/server/dist/cli.js "$@" ;;
-esac
-exec runuser -u restream -- /usr/bin/node /opt/restream/server/dist/cli.js "$@"
-EOF
-  chmod 0755 /usr/local/bin/restream-cli
+  # restream-cli (deploy/lib/system.sh): the app runs as restream, also for firewall-enable/-disable.
+  install_cli
   cat > /usr/local/sbin/restream-update <<'EOF'
 #!/bin/sh
 # Update Restream from the shell: restream-update [--channel production|test]
@@ -703,8 +693,7 @@ if [[ "$self_cn" != "$HOST_NAME" ]]; then
     -keyout "$SELF_DIR/self-signed.key" -out "$SELF_DIR/self-signed.pem" 2>/dev/null
 fi
 write_site() {
-  sed -e "s#__SERVER_NAME__#${DOMAIN:-_}#g" -e "s#__CERT__#$1#g" -e "s#__KEY__#$2#g" \
-    deploy/nginx/restream.conf > /etc/nginx/sites-available/restream.conf
+  render_site "$APP_DIR" "${DOMAIN:-_}" "$1" "$2" /etc/nginx/sites-available/restream.conf
   ln -sf /etc/nginx/sites-available/restream.conf /etc/nginx/sites-enabled/restream.conf
   nginx -t -q && systemctl enable nginx >/dev/null 2>&1 && systemctl reload-or-restart nginx
 }
