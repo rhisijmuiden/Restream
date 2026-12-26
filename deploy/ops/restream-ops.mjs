@@ -14,7 +14,7 @@
 // can start the helper that way.
 import { spawn } from 'node:child_process';
 import {
-  accessSync, appendFileSync, chmodSync, chownSync, closeSync, constants, existsSync, fchownSync, fstatSync, mkdirSync, openSync, readFileSync,
+  accessSync, appendFileSync, chmodSync, chownSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync,
   readSync, renameSync, rmSync, writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
@@ -22,6 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MAX_REQUEST_BYTES, ValidationError, parseRequest } from './lib/validate.mjs';
 import { configHash, deleteScript, generateRuleset, TABLE } from './lib/firewall.mjs';
+import { writeRequestAsUser } from './lib/userfile.mjs';
 import {
   UNATTENDED_FILE, firstVersion, rebootNeeded, parseAptListUpgradable, parseAptSimulate, parseDebsecan, parseOsRelease,
   parseUnattendedConfig, unattendedConfig,
@@ -327,29 +328,22 @@ async function securityScan() {
 }
 
 /** Like server/src/lib/updates.ts requestUpdate: the updater's request file, owned by restream. */
-function requestAppUpdate(channel) {
+async function requestAppUpdate(channel) {
   const dir = process.env.UPDATE_REQUEST_DIR || '/var/lib/restream/update-request';
   const user = readFileSync('/etc/passwd', 'utf8').split('\n').find((l) => l.startsWith('restream:'));
   if (!user) throw new Error('user restream not found');
   const [uid, ugid] = user.split(':').slice(2, 4).map(Number);
+  if (!(uid > 0) || !(ugid > 0)) throw new Error('user restream has an invalid uid');
   let from = 'unknown';
   try { from = JSON.parse(readFileSync('/opt/restream/build-info.json', 'utf8')).commit ?? 'unknown'; } catch { /* ignore */ }
-  mkdirSync(dir, { recursive: true });
-  // The directory belongs to restream: never follow a link it may have put there (O_EXCL + O_NOFOLLOW, new name).
-  const tmp = path.join(dir, `.request-${process.pid}-${Date.now()}.tmp`);
-  const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o640);
-  try {
-    writeFileSync(fd, JSON.stringify({ channel, requestedBy: current.requestedBy, requestedAt: now(), from }));
-    fchownSync(fd, uid, ugid);
-  } finally { closeSync(fd); }
-  renameSync(tmp, path.join(dir, 'request.json'));
+  await writeRequestAsUser(dir, JSON.stringify({ channel, requestedBy: current.requestedBy, requestedAt: now(), from }), { uid, gid: ugid, node: NODE });
 }
 
 async function upgradeAll({ channel }) {
   await osUpgrade({ securityOnly: false });
   status('running', 'app-update');
   log(`Starting the Restream update (channel ${channel}).`);
-  requestAppUpdate(channel);
+  await requestAppUpdate(channel);
   return `system packages updated; Restream update (${channel}) started`;
 }
 
@@ -522,6 +516,14 @@ async function firewallDisable() {
 // --- Main ------------------------------------------------------------------------------------------------
 /** Reads the request without following links; returns { text } (or { error }) or null. */
 function takeRequest() {
+  // The request directory lies in /var/lib/restream, which restream owns: a link there would make us read and
+  // delete a request.json elsewhere. Remove the link (not its target); the app makes the directory again.
+  try {
+    if (lstatSync(REQUEST_DIR).isSymbolicLink()) {
+      rmSync(REQUEST_DIR, { force: true });
+      return { text: '', error: 'the request directory is a link' };
+    }
+  } catch { /* missing: ENOENT below */ }
   let fd;
   try { fd = openSync(REQUEST, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); } catch (e) {
     if (e.code === 'ENOENT') return null;

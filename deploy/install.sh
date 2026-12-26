@@ -524,7 +524,10 @@ fi
 # --- User and directories -----------------------------------------------------
 step "$(t s_user)"
 id restream &>/dev/null || useradd --system --home-dir "$DATA_DIR" --shell /usr/sbin/nologin restream
-install -d -m 0750 -o restream -g restream "$DATA_DIR" "$DATA_DIR/update-request"
+install -d -m 0750 -o restream -g restream "$DATA_DIR"
+# Made as restream: restream owns $DATA_DIR, and root's install -o/-m would follow a link it put in the place of this.
+[[ -L "$DATA_DIR/update-request" ]] && rm -f "$DATA_DIR/update-request"
+runuser -u restream -- install -d -m 0750 "$DATA_DIR/update-request"
 install -d -m 0750 -o root -g restream "$ETC_DIR" "$STATUS_DIR"
 
 # --- Code ---------------------------------------------------------------------

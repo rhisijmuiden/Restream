@@ -31,6 +31,14 @@ env_put() {
   if grep -q "^$2=" "$1"; then sed -i "s#^$2=.*#$2=$3#" "$1"; else printf '%s=%s\n' "$2" "$3" >> "$1"; fi
 }
 
+# restream_dir <dir>: a directory of the restream user inside /var/lib/restream, which restream owns, so it may have
+# put a link there. Made by restream itself: root's `install -d -o -m` follows a link and would hand its target
+# (/etc/systemd/system, /opt/restream/deploy/ops, ...) to restream.
+restream_dir() {
+  if [[ -L "$1" ]]; then rm -f "$1"; fi
+  runuser -u restream -- install -d -m 0750 "$1"
+}
+
 # ensure_ops <app_dir> [env_file]: packages, directories, env settings and units of the ops helper.
 # Without an env file (image build) only packages, units and directories are set up.
 ensure_ops() {
@@ -42,7 +50,7 @@ ensure_ops() {
     echo 'debsecan debsecan/report boolean false' | debconf-set-selections 2>/dev/null || true
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${missing[@]}" >/dev/null || return 1
   fi
-  install -d -m 0750 -o restream -g restream "$OPS_REQUEST_DIR"
+  restream_dir "$OPS_REQUEST_DIR"
   install -d -m 0750 -o root -g restream "$OPS_STATUS_DIR"
   install -d -m 0700 /etc/restream-firewall
   install -d -m 0755 /etc/needrestart/conf.d

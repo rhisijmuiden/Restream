@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { Client, addUser, loginWithEnrolment, setup } from './helpers.js';
@@ -14,6 +14,7 @@ import { configHash, generateRuleset } from '../../deploy/ops/lib/firewall.mjs';
 import {
   parseAptListUpgradable, parseAptSimulate, parseDebsecan, parseOsRelease, parseUnattendedConfig, rebootNeeded, unattendedConfig,
 } from '../../deploy/ops/lib/apt.mjs';
+import { writeRequestAsUser } from '../../deploy/ops/lib/userfile.mjs';
 
 const requestFile = () => path.join(config.opsRequestDir, 'request.json');
 const readRequest = () => JSON.parse(readFileSync(requestFile(), 'utf8'));
@@ -589,5 +590,57 @@ garbage line
     expect(all).toContain('Unattended-Upgrade::Automatic-Reboot "false";');
     expect(all).toContain('-updates,label=Debian";');
     expect(parseUnattendedConfig('// not ours')).toBeNull();
+  });
+});
+
+// The helper runs as root next to /var/lib/restream, which belongs to restream: links there must not lead it astray.
+describe('root helper and links in the restream data directory', () => {
+  const asRoot = process.getuid?.() === 0;
+  const NOBODY = 65534;
+  let base = '';
+  beforeEach(() => {
+    base = mkdtempSync(path.join(tmpdir(), 'restream-links-'));
+    chmodSync(base, 0o755);
+  });
+  afterAll(() => { if (base) rmSync(base, { recursive: true, force: true }); });
+
+  it.runIf(asRoot)('writes the updater request as the user, owned by the user', async () => {
+    const dir = path.join(base, 'update-request');
+    mkdirSync(dir); execFileSync('chown', [`${NOBODY}:${NOBODY}`, dir]);
+    await writeRequestAsUser(dir, '{"channel":"test"}', { uid: NOBODY, gid: NOBODY });
+    const st = statSync(path.join(dir, 'request.json'));
+    expect(st.uid).toBe(NOBODY);
+    expect(st.mode & 0o777).toBe(0o640);
+    expect(JSON.parse(readFileSync(path.join(dir, 'request.json'), 'utf8'))).toEqual({ channel: 'test' });
+  });
+
+  it.runIf(asRoot)('does not write through a link to a directory the user may not write', async () => {
+    const target = path.join(base, 'etc');
+    mkdirSync(target, { mode: 0o755 });
+    symlinkSync(target, path.join(base, 'update-request'));
+    await expect(writeRequestAsUser(path.join(base, 'update-request'), '{}', { uid: NOBODY, gid: NOBODY })).rejects.toThrow(/request\.json failed/);
+    expect(existsSync(path.join(target, 'request.json'))).toBe(false);
+  });
+
+  it('refuses root as the user', async () => {
+    await expect(writeRequestAsUser(base, '{}', { uid: 0, gid: 0 })).rejects.toThrow(/invalid uid/);
+  });
+
+  it.runIf(asRoot)('removes a link in place of the request directory instead of reading or deleting its target', () => {
+    const helper = path.join(__dirname, '..', '..', 'deploy', 'ops', 'restream-ops.mjs');
+    const target = path.join(base, 'elsewhere');
+    mkdirSync(target);
+    writeFileSync(path.join(target, 'request.json'), JSON.stringify({ id: uuid(7), action: 'os-check', params: {} }));
+    const link = path.join(base, 'ops-request');
+    symlinkSync(target, link);
+    const statusDir = path.join(base, 'status');
+    let code = 0;
+    try {
+      execFileSync(process.execPath, [helper, '--from-request'], { env: { ...process.env, OPS_REQUEST_DIR: link, OPS_STATUS_DIR: statusDir }, stdio: 'pipe' });
+    } catch (e) { code = (e as { status: number }).status; }
+    expect(code).toBe(2);
+    expect(existsSync(path.join(target, 'request.json'))).toBe(true);
+    expect(() => lstatSync(link)).toThrow();
+    expect(JSON.parse(readFileSync(path.join(statusDir, 'status.json'), 'utf8'))).toMatchObject({ state: 'failed', step: 'validate' });
   });
 });
