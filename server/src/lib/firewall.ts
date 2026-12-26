@@ -3,7 +3,7 @@ import { BlockList, isIP } from 'node:net';
 import { z } from 'zod';
 import type { Sql } from '../db.js';
 import { config } from '../config.js';
-import { getSettings, type FirewallSettings } from './settings.js';
+import { getSetting, type FirewallSettings } from './settings.js';
 import { readOpsJson } from './ops.js';
 
 /**
@@ -144,18 +144,39 @@ export function ipInList(ip: string, cidrs: string[] | BlockList): boolean {
   return list.check(a, family === 4 ? 'ipv4' : 'ipv6');
 }
 
-/** Trusted ingest sources, cached for the MediaMTX auth hook (rebuilt on a config change, or after 30 s). */
-let cache: { at: number; rtmp: boolean; srt: boolean; list: BlockList } | null = null;
-export function invalidateFirewallCache() { cache = null; }
+/**
+ * Trusted ingest sources for the MediaMTX auth hook, which runs before every publish: kept in memory with a prebuilt
+ * BlockList, rebuilt after a config change (invalidateFirewallCache) or after 30 s (a restore or another process may
+ * have changed the row). Concurrent publishes while it refreshes share one query.
+ */
+interface IngestRules { at: number; rtmp: boolean; srt: boolean; list: BlockList }
+const CACHE_MS = 30_000;
+let cache: IngestRules | null = null;
+let loading: Promise<IngestRules> | null = null;
+let generation = 0;
+export function invalidateFirewallCache() { cache = null; loading = null; generation++; }
 
-export async function ingestAllowed(sql: Sql, protocol: string, ip: string): Promise<boolean> {
-  if (!cache || Date.now() - cache.at > 30_000) {
-    const fw = (await getSettings(sql)).firewall;
-    cache = {
+function ingestRules(sql: Sql): IngestRules | Promise<IngestRules> {
+  if (cache && Date.now() - cache.at <= CACHE_MS) return cache;
+  if (loading) return loading;
+  const gen = generation;
+  const p = getSetting(sql, 'firewall').then((fw) => {
+    const rules: IngestRules = {
       at: Date.now(), rtmp: fw.ingest.rtmp === 'trusted', srt: fw.ingest.srt === 'trusted',
       list: buildBlockList(fw.trusted.map((t) => t.cidr)),
     };
-  }
-  const restricted = protocol === 'rtmp' ? cache.rtmp : protocol === 'srt' ? cache.srt : false;
-  return !restricted || ipInList(ip, cache.list);
+    // A save that happened while this query ran wins: keep its invalidation.
+    if (gen === generation) cache = rules;
+    return rules;
+  }).finally(() => { if (loading === p) loading = null; });
+  loading = p;
+  return p;
+}
+
+export async function ingestAllowed(sql: Sql, protocol: string, ip: string): Promise<boolean> {
+  const restrictedProto = protocol === 'rtmp' || protocol === 'srt';
+  if (!restrictedProto) return true;
+  const r = await ingestRules(sql);
+  const restricted = protocol === 'rtmp' ? r.rtmp : r.srt;
+  return !restricted || ipInList(ip, r.list);
 }

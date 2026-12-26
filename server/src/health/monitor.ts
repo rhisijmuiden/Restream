@@ -3,7 +3,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Sql } from '../db.js';
 import { config } from '../config.js';
 import { bus } from '../lib/events.js';
-import { getSettings } from '../lib/settings.js';
+import { getSetting } from '../lib/settings.js';
 import { probeArgs, redact } from '../media/ffmpeg.js';
 import { srtStats } from '../media/mediamtx.js';
 import type { FeedInfo, MediaSupervisor, OutputStateName } from '../media/supervisor.js';
@@ -303,9 +303,10 @@ export class HealthMonitor {
 
   private async pass() {
     const now = Date.now();
-    const settings = await getSettings(this.sql);
+    // Only the health group: this pass runs every 2 seconds.
+    const { uploadMbps } = await getSetting(this.sql, 'health');
     const server = this.sampler.sample(now);
-    const capacity = settings.health.uploadMbps > 0 ? settings.health.uploadMbps * 1000 : null;
+    const capacity = uploadMbps > 0 ? uploadMbps * 1000 : null;
     this.serverHistory.push({
       t: now, cpu: server.cpuPercent, memory: server.memory ? Math.round((server.memory.usedBytes / server.memory.totalBytes) * 1000) / 10 : null,
       upload: server.uploadKbps, download: server.downloadKbps,

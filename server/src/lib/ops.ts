@@ -55,23 +55,19 @@ export function opsBusy(): boolean {
   return s.state === 'queued' || s.state === 'running';
 }
 
-/** Hands a request to the root helper (a systemd path unit watches the file). Returns the request id. */
-export function requestOps(action: OpsAction, params: Record<string, unknown>, requestedBy: string): string {
-  const id = randomUUID();
-  mkdirSync(config.opsRequestDir, { recursive: true });
-  const tmp = path.join(config.opsRequestDir, '.request.tmp');
-  writeFileSync(tmp, JSON.stringify({ id, action, requestedBy, requestedAt: new Date().toISOString(), params }), { mode: 0o640 });
-  renameSync(tmp, requestFile());
-  return id;
+export interface OpsRequest { id: string; action: OpsAction; requestedBy: string; requestedAt: string; params: Record<string, unknown> }
+
+/** A request in the helper's format (deploy/ops/lib/validate.mjs parseRequest). */
+export function opsRequest(action: OpsAction, params: Record<string, unknown>, requestedBy: string): OpsRequest {
+  return { id: randomUUID(), action, requestedBy, requestedAt: new Date().toISOString(), params };
 }
 
-/** Waits until the helper finished request `id` (or the time is up); returns its final status, or null. */
-export async function waitForOps(id: string, timeoutMs: number, pollMs = 250): Promise<OpsStatus | null> {
-  const until = Date.now() + timeoutMs;
-  while (Date.now() < until) {
-    const s = readOpsJson<OpsStatus>('status.json');
-    if (s?.id === id && (s.state === 'success' || s.state === 'failed')) return s;
-    await new Promise((r) => setTimeout(r, pollMs));
-  }
-  return null;
+/** Hands a request to the root helper (a systemd path unit watches the file). Returns the request id. */
+export function requestOps(action: OpsAction, params: Record<string, unknown>, requestedBy: string): string {
+  const req = opsRequest(action, params, requestedBy);
+  mkdirSync(config.opsRequestDir, { recursive: true });
+  const tmp = path.join(config.opsRequestDir, '.request.tmp');
+  writeFileSync(tmp, JSON.stringify(req), { mode: 0o640 });
+  renameSync(tmp, requestFile());
+  return req.id;
 }

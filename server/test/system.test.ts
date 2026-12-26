@@ -5,7 +5,9 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { Client, addUser, loginWithEnrolment, setup } from './helpers.js';
 import { config } from '../src/config.js';
-import { firewallHash, ipInList, normalizeCidr } from '../src/lib/firewall.js';
+import { firewallHash, ingestAllowed, invalidateFirewallCache, ipInList, normalizeCidr } from '../src/lib/firewall.js';
+import { decrypt, decryptCached, encrypt } from '../src/lib/crypto.js';
+import { getSetting, getSettings, setSettings } from '../src/lib/settings.js';
 // The root helper's pure modules (plain .mjs, no dependencies).
 import { parseCidr, parseRequest, validateFirewallConfig, MAX_REQUEST_BYTES } from '../../deploy/ops/lib/validate.mjs';
 import { configHash, generateRuleset } from '../../deploy/ops/lib/firewall.mjs';
@@ -181,7 +183,7 @@ describe('system and firewall API', () => {
     expect(Date.parse(r2.json().confirmBefore)).toBeGreaterThan(Date.now());
     const req = parseRequest(readFileSync(requestFile(), 'utf8'));
     expect(req.action).toBe('firewall-apply');
-    expect(req.params.noRollback).toBe(false);
+    expect(req.params).not.toHaveProperty('noRollback');
     expect(req.params.config.web.sources).toEqual(['192.0.2.0/24']);
     rmSync(requestFile());
 
@@ -269,11 +271,110 @@ describe('system and firewall API', () => {
       expect((await hook({ action: 'publish', path: `live/${key}`, protocol: 'srt', ip: '198.51.100.1' })).statusCode).toBe(200);
     });
 
+    it('keeps the trusted list in memory: one query per refresh, also for a burst of publishes', async () => {
+      let queries = 0;
+      const sql = ctx.sql as unknown as (...a: unknown[]) => unknown;
+      const counted = Object.assign((...a: unknown[]) => { queries++; return sql(...a); }, ctx.sql) as typeof ctx.sql;
+      invalidateFirewallCache();
+      const burst = await Promise.all(Array.from({ length: 50 }, (_, i) => ingestAllowed(counted, 'rtmp', i % 2 ? '203.0.113.9' : '198.51.100.1')));
+      expect(queries).toBe(1);
+      expect(burst.filter(Boolean)).toHaveLength(25);
+      for (let i = 0; i < 100; i++) await ingestAllowed(counted, 'rtmp', '203.0.113.9');
+      expect(queries).toBe(1);
+      // Other protocols never need the list.
+      invalidateFirewallCache();
+      expect(await ingestAllowed(counted, 'rtsp', '198.51.100.1')).toBe(true);
+      expect(queries).toBe(1);
+    });
+
+    it('does not keep a list that was loaded while the config changed', async () => {
+      invalidateFirewallCache();
+      const pending = ingestAllowed(ctx.sql, 'rtmp', '198.51.100.1');
+      const fw = await getSetting(ctx.sql, 'firewall');
+      await setSettings(ctx.sql, { firewall: { ...fw, ingest: { rtmp: 'any', srt: 'any' } } });
+      invalidateFirewallCache();
+      await pending;
+      expect(await ingestAllowed(ctx.sql, 'rtmp', '198.51.100.1')).toBe(true);
+      await setSettings(ctx.sql, { firewall: fw });
+      invalidateFirewallCache();
+      expect(await ingestAllowed(ctx.sql, 'rtmp', '198.51.100.1')).toBe(false);
+    });
+
     it('lets MediaMTX use its own API and metrics from this machine only', async () => {
       expect((await hook({ action: 'api', ip: '127.0.0.1' })).statusCode).toBe(200);
       expect((await hook({ action: 'metrics', ip: '::1' })).statusCode).toBe(200);
       expect((await hook({ action: 'api', ip: '203.0.113.9' })).statusCode).toBe(401);
     });
+  });
+});
+
+describe('restream-cli firewall-enable/-disable (as restream, printing the helper request)', () => {
+  let ctx: Awaited<ReturnType<typeof setup>>;
+  beforeAll(async () => { ctx = await setup(); clearOps(); });
+  afterAll(async () => { await ctx.app.close(); await ctx.sql.end(); });
+
+  const cli = (cmd: string) => execFileSync(process.execPath, ['--import', 'tsx', path.join(__dirname, '..', 'src', 'cli.ts'), cmd], {
+    env: process.env, encoding: 'utf8',
+  });
+
+  it('saves the setting and prints exactly one request the helper accepts', async () => {
+    const on = cli('firewall-enable');
+    expect(on.trim().split('\n')).toHaveLength(1);
+    const req = parseRequest(on.trim());
+    expect(req).toMatchObject({ action: 'firewall-apply', requestedBy: 'restream-cli' });
+    expect(req.params.config.enabled).toBe(true);
+    expect((await getSettings(ctx.sql)).firewall.enabled).toBe(true);
+    // Nothing goes through the request directory (that path always has the rollback timer).
+    expect(existsSync(requestFile())).toBe(false);
+
+    const off = parseRequest(cli('firewall-disable').trim());
+    expect(off).toMatchObject({ action: 'firewall-disable', params: {} });
+    expect((await getSettings(ctx.sql)).firewall.enabled).toBe(false);
+  });
+
+  it('the helper reads a request from stdin, refuses what it does not know, and only as root', () => {
+    const helper = path.join(__dirname, '..', '..', 'deploy', 'ops', 'restream-ops.mjs');
+    const bad = JSON.stringify({ id: uuid(9), action: 'firewall-apply', requestedBy: 'restream-cli', requestedAt: '', params: { config: baseConfig(), noRollback: true } });
+    let code = 0; let stderr = '';
+    try {
+      execFileSync(process.execPath, [helper, '--stdin'], { input: bad, env: { ...process.env, OPS_STATUS_DIR: config.opsStatusDir }, stdio: 'pipe' });
+    } catch (e) { code = (e as { status: number }).status; stderr = String((e as { stderr: Buffer }).stderr); }
+    if (process.getuid?.() === 0) {
+      expect(code).toBe(2);
+      expect(stderr).toMatch(/request refused: params.noRollback: unknown field/);
+      expect(JSON.parse(readFileSync(path.join(config.opsStatusDir, 'status.json'), 'utf8'))).toMatchObject({ state: 'failed', step: 'validate' });
+    } else {
+      expect(code).toBe(1);
+      expect(stderr).toMatch(/must run as root/);
+    }
+  });
+});
+
+describe('decryptCached', () => {
+  it('returns what decrypt returns, also for a changed secret and past its size limit', () => {
+    const a = encrypt('stream-key-a');
+    const b = encrypt('stream-key-a');
+    expect(decryptCached(a)).toBe('stream-key-a');
+    expect(decryptCached(a)).toBe(decrypt(a));
+    expect(decryptCached(b)).toBe('stream-key-a');
+    const c = encrypt('rotated');
+    expect(decryptCached(c)).toBe('rotated');
+    for (let i = 0; i < 5; i++) expect(decryptCached(encrypt(`v${i}`), 2)).toBe(`v${i}`);
+    expect(() => decryptCached('AAAA')).toThrow();
+  });
+});
+
+describe('getSetting', () => {
+  let ctx: Awaited<ReturnType<typeof setup>>;
+  beforeAll(async () => { ctx = await setup(); });
+  afterAll(async () => { await ctx.app.close(); await ctx.sql.end(); });
+  it('matches the group in getSettings, with defaults for missing fields', async () => {
+    expect(await getSetting(ctx.sql, 'health')).toEqual({ uploadMbps: 0 });
+    await ctx.sql`INSERT INTO settings (key, value) VALUES ('firewall', ${ctx.sql.json({ icmp: false } as never)}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+    const one = await getSetting(ctx.sql, 'firewall');
+    expect(one).toEqual((await getSettings(ctx.sql)).firewall);
+    expect(one.icmp).toBe(false);
+    expect(one.ingest).toEqual({ rtmp: 'any', srt: 'any' });
   });
 });
 
@@ -314,9 +415,10 @@ describe('helper request validation', () => {
 
   it('validates firewall configs strictly', () => {
     const cfg = { ...baseConfig(), trusted: [{ id: uuid(2), name: 'x', cidr: '1.2.3.4', note: '' }] };
-    const ok = parseRequest(req({ action: 'firewall-apply', params: { config: cfg, noRollback: true } }));
+    const ok = parseRequest(req({ action: 'firewall-apply', params: { config: cfg } }));
     expect(ok.params.config.trusted[0].cidr).toBe('1.2.3.4/32');
-    expect(ok.params.noRollback).toBe(true);
+    // A request file can never skip the rollback timer, whoever owns it (only root's --stdin can).
+    expect(() => parseRequest(req({ action: 'firewall-apply', params: { config: cfg, noRollback: true } }))).toThrow(/unknown field/);
     expect(() => validateFirewallConfig({ ...cfg, trusted: [{ id: uuid(2), name: 'x', cidr: '1.2.3.4; flush ruleset', note: '' }] })).toThrow(/CIDR/);
     expect(() => validateFirewallConfig({ ...cfg, rules: [{ id: uuid(3), name: 'x', action: 'allow', protocol: 'tcp', ports: '22 accept', sources: [], enabled: true }] })).toThrow(/port/);
     expect(() => validateFirewallConfig({ ...cfg, ingest: { rtmp: 'all', srt: 'any' } })).toThrow();

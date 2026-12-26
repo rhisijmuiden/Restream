@@ -177,11 +177,9 @@ export function validateParams(action, p) {
       return { enabled: bool(p.enabled, 'params.enabled'), securityOnly: bool(p.securityOnly, 'params.securityOnly'), rebootTime };
     }
     case 'firewall-apply':
-      onlyKeys(p, ['config', 'noRollback'], 'params');
-      return {
-        config: validateFirewallConfig(p.config),
-        noRollback: p.noRollback === undefined ? false : bool(p.noRollback, 'params.noRollback'),
-      };
+      // No way to skip the rollback timer here: only root's `restream-ops.mjs --stdin` applies without it.
+      onlyKeys(p, ['config'], 'params');
+      return { config: validateFirewallConfig(p.config) };
     default:
       throw new ValidationError('action', 'unknown action');
   }

@@ -8,13 +8,18 @@ export function parseKey(raw: string): Buffer {
   return buf;
 }
 
+let parsed: { raw: string; key: Buffer } | null = null;
+let devKey: Buffer | null = null;
 export function key(): Buffer {
   const raw = config.appKey;
   if (!raw) {
     if (process.env.NODE_ENV === 'production') throw new Error('APP_KEY is not set');
-    return createHash('sha256').update('restream-dev-key').digest();
+    devKey ??= createHash('sha256').update('restream-dev-key').digest();
+    return devKey;
   }
-  return parseKey(raw);
+  // Parsed once per APP_KEY value (encrypt/decrypt run for every stream and destination on each media pass).
+  if (parsed?.raw !== raw) parsed = { raw, key: parseKey(raw) };
+  return parsed.key;
 }
 
 /** AES-256-GCM, output: base64(iv | tag | ciphertext). */
@@ -30,6 +35,25 @@ export function decrypt(payload: string, k: Buffer = key()): string {
   const d = createDecipheriv('aes-256-gcm', k, buf.subarray(0, 12));
   d.setAuthTag(buf.subarray(12, 28));
   return Buffer.concat([d.update(buf.subarray(28)), d.final()]).toString('utf8');
+}
+
+/**
+ * decrypt() with a small memo for values that are read over and over (stream keys and destination secrets in the
+ * media supervisor's 2-second pass). Ciphertexts carry a random IV, so a changed secret is a new entry; the memo is
+ * dropped as a whole when it grows past `max` entries. Only for the default key.
+ */
+const memo = new Map<string, string>();
+let memoKey: Buffer | null = null;
+export function decryptCached(payload: string, max = 4096): string {
+  const k = key();
+  if (memoKey !== k) { memo.clear(); memoKey = k; }
+  let v = memo.get(payload);
+  if (v === undefined) {
+    v = decrypt(payload, k);
+    if (memo.size >= max) memo.clear();
+    memo.set(payload, v);
+  }
+  return v;
 }
 
 export function sha256(v: string): string {

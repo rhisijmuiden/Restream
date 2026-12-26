@@ -3,13 +3,18 @@
 // (see docs/API_CONTRACT_SYSTEM.md). Only node: built-ins, so it works before and after `npm ci`.
 //
 //   restream-ops.mjs [--from-request]   handle $OPS_REQUEST_DIR/request.json
+//   restream-ops.mjs --stdin            handle one request read from stdin, started by root from the shell
+//                                       (restream-cli firewall-enable/-disable): a firewall is applied at once,
+//                                       without the rollback timer that protects changes made in the console
 //   restream-ops.mjs --rollback <id>    undo firewall apply <id> unless it was confirmed (rollback timer)
 //   restream-ops.mjs --refresh          rewrite os.json and firewall.json without touching anything (installer)
 //
-// The request is written by the unprivileged app: it is read with O_NOFOLLOW, at most 64 KB, and validated strictly.
+// The request file is written by the unprivileged app: it is read with O_NOFOLLOW, at most 64 KB, and validated
+// strictly. Whatever its owner, a request file always gets the rollback timer: only --stdin skips it, and only root
+// can start the helper that way.
 import { spawn } from 'node:child_process';
 import {
-  appendFileSync, chmodSync, chownSync, closeSync, constants, existsSync, fchownSync, fstatSync, mkdirSync, openSync, readFileSync,
+  accessSync, appendFileSync, chmodSync, chownSync, closeSync, constants, existsSync, fchownSync, fstatSync, mkdirSync, openSync, readFileSync,
   readSync, renameSync, rmSync, writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
@@ -97,6 +102,8 @@ function status(state, step, message = '') {
 }
 
 // --- Commands ----------------------------------------------------------------------------------------------
+const PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
+
 /** Runs a command without a shell. Output goes to the log (unless quiet) and is returned. */
 function run(cmd, args = [], { env = {}, quiet = false, timeout = 30 * 60_000, input } = {}) {
   return new Promise((resolve) => {
@@ -104,7 +111,7 @@ function run(cmd, args = [], { env = {}, quiet = false, timeout = 30 * 60_000, i
     let child;
     try {
       child = spawn(cmd, args, {
-        env: { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', ...env },
+        env: { PATH, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', ...env },
         stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       });
     } catch (e) { resolve({ code: 127, out: '', err: String(e) }); return; }
@@ -119,7 +126,10 @@ function run(cmd, args = [], { env = {}, quiet = false, timeout = 30 * 60_000, i
   });
 }
 function appendLog(d) { try { appendFileSync(LOG, d); } catch { /* ignore */ } }
-const has = async (cmd) => (await run('sh', ['-c', `command -v ${cmd}`], { quiet: true })).code === 0;
+/** Whether a command exists on the helper's PATH (a lookup, no shell started). */
+const has = async (cmd) => PATH.split(':').some((dir) => {
+  try { accessSync(path.join(dir, cmd), constants.X_OK); return true; } catch { return false; }
+});
 
 const APT_ENV = { DEBIAN_FRONTEND: 'noninteractive', NEEDRESTART_MODE: 'a', APT_LISTCHANGES_FRONTEND: 'none' };
 const APT_OPTS = ['-o', 'DPkg::Lock::Timeout=300', '-o', 'Dpkg::Options::=--force-confdef', '-o', 'Dpkg::Options::=--force-confold'];
@@ -170,9 +180,11 @@ async function machinePorts() {
 async function osInfo() {
   let rel = {};
   try { rel = parseOsRelease(readFileSync('/etc/os-release', 'utf8')); } catch { /* ignore */ }
-  const virt = (await run('systemd-detect-virt', [], { quiet: true, timeout: 5000 })).out.trim() || 'none';
-  const container = (await run('systemd-detect-virt', ['-c'], { quiet: true, timeout: 5000 })).code === 0;
-  const arch = (await run('dpkg', ['--print-architecture'], { quiet: true })).out.trim() || os.arch();
+  const [virt, container, arch] = await Promise.all([
+    run('systemd-detect-virt', [], { quiet: true, timeout: 5000 }).then((r) => r.out.trim() || 'none'),
+    run('systemd-detect-virt', ['-c'], { quiet: true, timeout: 5000 }).then((r) => r.code === 0),
+    run('dpkg', ['--print-architecture'], { quiet: true }).then((r) => r.out.trim() || os.arch()),
+  ]);
   return { name: rel.PRETTY_NAME || os.type(), codename: rel.VERSION_CODENAME || '', kernel: os.release(), virtualization: virt, container, arch };
 }
 
@@ -181,12 +193,15 @@ async function components() {
     const r = await run(cmd, args, { quiet: true, timeout: 10_000 });
     return r.code === 0 || r.out || r.err ? firstVersion(`${r.out}\n${r.err}`, re) : null;
   };
+  const [mediamtx, ffmpeg, postgres, nginx] = await Promise.all([
+    existsSync('/usr/local/bin/mediamtx') ? v('/usr/local/bin/mediamtx', ['--version'], /v\d+\.\d+\.\d+/) : null,
+    (await has('ffmpeg')) ? v('ffmpeg', ['-version'], /(?<=version )n?[\w.:~+-]+/) : null,
+    (await has('psql')) ? v('psql', ['--version'], /\d+\.\d+/) : null,
+    (await has('nginx')) ? v('nginx', ['-v'], /(?<=nginx\/)[\d.]+/) : null,
+  ]);
   return [
     { id: 'node', version: process.versions.node },
-    { id: 'mediamtx', version: existsSync('/usr/local/bin/mediamtx') ? await v('/usr/local/bin/mediamtx', ['--version'], /v\d+\.\d+\.\d+/) : null },
-    { id: 'ffmpeg', version: (await has('ffmpeg')) ? await v('ffmpeg', ['-version'], /(?<=version )n?[\w.:~+-]+/) : null },
-    { id: 'postgres', version: (await has('psql')) ? await v('psql', ['--version'], /\d+\.\d+/) : null },
-    { id: 'nginx', version: (await has('nginx')) ? await v('nginx', ['-v'], /(?<=nginx\/)[\d.]+/) : null },
+    { id: 'mediamtx', version: mediamtx }, { id: 'ffmpeg', version: ffmpeg }, { id: 'postgres', version: postgres }, { id: 'nginx', version: nginx },
   ];
 }
 
@@ -221,12 +236,12 @@ function autoUpdatesState() {
 }
 
 async function writeOsJson(info) {
-  const packages = await upgradable();
-  const reboot = await rebootState(info);
+  // Independent read-only commands: run side by side (the apt simulation is the slow one).
+  const [packages, reboot, comps] = await Promise.all([upgradable(), rebootState(info), components()]);
   const { codename: _c, container: _k, ...osPublic } = info;
   writeJson(path.join(STATUS_DIR, 'os.json'), {
     os: osPublic, checkedAt: now(), packages, securityCount: packages.filter((p) => p.security).length,
-    ...reboot, autoUpdates: autoUpdatesState(), components: await components(),
+    ...reboot, autoUpdates: autoUpdatesState(), components: comps,
   });
   return packages;
 }
@@ -380,32 +395,34 @@ async function writeFirewallJson(message = '') {
   const active = supported && await tableActive();
   const pending = readJson(FW_PENDING);
   const state = readJson(FW_STATE, {});
-  let dropped = null;
-  if (active) {
-    const r = await run('nft', ['list', 'counter', 'inet', TABLE, 'dropped'], { quiet: true });
-    const m = /packets (\d+)/.exec(r.out);
-    dropped = m ? Number(m[1]) : null;
-  }
+  const [dropped, otherFw, ports] = await Promise.all([
+    active ? run('nft', ['list', 'counter', 'inet', TABLE, 'dropped'], { quiet: true }).then((r) => {
+      const m = /packets (\d+)/.exec(r.out);
+      return m ? Number(m[1]) : null;
+    }) : null,
+    supported ? otherFirewall() : null,
+    machinePorts(),
+  ]);
   writeJson(path.join(STATUS_DIR, 'firewall.json'), {
     supported, active,
     pending: pending ? { confirmBefore: pending.confirmBefore, loadedAt: pending.appliedAt } : null,
     appliedAt: active ? (pending?.appliedAt ?? state.appliedAt ?? null) : null,
     appliedHash: active ? (pending?.hash ?? state.appliedHash ?? null) : null,
-    otherFirewall: supported ? await otherFirewall() : null,
+    otherFirewall: otherFw,
     counters: { dropped },
     // SSH ports from `sshd -T` (the app cannot read them) and the media ports, as the ruleset uses them.
-    ports: await machinePorts(),
+    ports,
     message,
     updatedAt: now(),
   });
 }
 
-async function firewallApply({ config, noRollback }, fromRoot) {
+/** `direct`: started by root from the shell (--stdin), applied without the rollback timer. */
+async function firewallApply({ config }, { direct = false } = {}) {
   if (!(await has('nft')) || !(await nftSupported())) {
     await writeFirewallJson('nftables is not available here (missing, or not allowed in this container).');
     throw new Error('nftables is not available');
   }
-  if (noRollback && !fromRoot) throw new Error('noRollback is only accepted from root');
   const ports = await machinePorts();
   const script = generateRuleset(config, ports);
   status('running', 'check');
@@ -429,7 +446,7 @@ async function firewallApply({ config, noRollback }, fromRoot) {
   const appliedAt = now();
   writePrivate(FW_CANDIDATE, script);
 
-  if (noRollback) {
+  if (direct) {
     rmSync(FW_PENDING, { force: true });
     await persist(script, hash, appliedAt, disabledOther);
     log('Firewall on (no rollback timer, requested from the shell).');
@@ -503,22 +520,22 @@ async function firewallDisable() {
 }
 
 // --- Main ------------------------------------------------------------------------------------------------
-/** Reads the request without following links; returns { text, ownerUid } or null. */
+/** Reads the request without following links; returns { text } (or { error }) or null. */
 function takeRequest() {
   let fd;
   try { fd = openSync(REQUEST, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); } catch (e) {
     if (e.code === 'ENOENT') return null;
     // A link or something else unreadable: remove it, or the path unit would start us again and again.
     rmSync(REQUEST, { force: true });
-    return { text: '', ownerUid: -1, error: 'unreadable request' };
+    return { text: '', error: 'unreadable request' };
   }
   try {
     const st = fstatSync(fd);
-    if (!st.isFile()) return { text: '', ownerUid: st.uid, error: 'not a regular file' };
+    if (!st.isFile()) return { text: '', error: 'not a regular file' };
     const buf = Buffer.alloc(MAX_REQUEST_BYTES + 1);
     const n = readSync(fd, buf, 0, buf.length, 0);
-    if (n > MAX_REQUEST_BYTES) return { text: '', ownerUid: st.uid, error: 'too large' };
-    return { text: buf.subarray(0, n).toString('utf8'), ownerUid: st.uid };
+    if (n > MAX_REQUEST_BYTES) return { text: '', error: 'too large' };
+    return { text: buf.subarray(0, n).toString('utf8') };
   } finally {
     closeSync(fd);
     rmSync(REQUEST, { force: true });
@@ -531,15 +548,17 @@ const handlers = {
   reboot: () => reboot(),
   'auto-updates': (p) => autoUpdates(p),
   'security-scan': () => securityScan(),
-  'firewall-apply': (p, fromRoot) => firewallApply(p, fromRoot),
+  'firewall-apply': (p, opts) => firewallApply(p, opts),
   'firewall-confirm': () => firewallConfirm(),
   'firewall-disable': () => firewallDisable(),
   'upgrade-all': (p) => upgradeAll(p),
 };
 
-async function fromRequest() {
-  const raw = takeRequest();
-  if (!raw) return 0;
+/**
+ * Validates and runs one request; returns the exit code. `direct`: from root's stdin (no rollback timer).
+ * `waitMs`: how long to wait for another action to finish.
+ */
+async function handle(raw, { direct = false, waitMs = 0 } = {}) {
   ensureStatusDir();
   let req;
   try {
@@ -550,6 +569,7 @@ async function fromRequest() {
     resetLog();
     log(`Request refused: ${e.message}`);
     status('failed', 'validate', `Request refused: ${e.message}`);
+    if (direct) console.error(`restream-ops: request refused: ${e.message}`);
     return 2;
   }
   current = { ...req, startedAt: now() };
@@ -558,17 +578,36 @@ async function fromRequest() {
     log(`${req.action} requested by ${req.requestedBy || 'unknown'} (${req.id}).`);
     status('running', 'start');
     try {
-      const msg = await handlers[req.action](req.params, raw.ownerUid === 0);
+      const msg = await handlers[req.action](req.params, { direct });
       status('success', 'done', msg ?? '');
+      if (direct) console.log(msg ?? 'done');
       // Firewall counters and state are refreshed with every action.
       if (!req.action.startsWith('firewall-')) await writeFirewallJson(readJson(path.join(STATUS_DIR, 'firewall.json'))?.message ?? '').catch(() => {});
       return 0;
     } catch (e) {
       log(`FAILED: ${e.message}`);
       status('failed', 'done', e.message);
+      if (direct) console.error(`restream-ops: ${e.message}`);
       return 1;
     }
-  }).catch((e) => { status('failed', 'lock', e.message); return 1; });
+  }, waitMs).catch((e) => {
+    status('failed', 'lock', e.message);
+    if (direct) console.error(`restream-ops: ${e.message}`);
+    return 1;
+  });
+}
+
+async function fromRequest() {
+  const raw = takeRequest();
+  return raw ? handle(raw) : 0;
+}
+
+/** One request from stdin (restream-cli pipes the request that the app printed). */
+function fromStdin() {
+  let text;
+  try { text = readFileSync(0); } catch (e) { return { text: '', error: `stdin: ${e.message}` }; }
+  if (text.length > MAX_REQUEST_BYTES) return { text: '', error: 'too large' };
+  return { text: text.toString('utf8') };
 }
 
 async function main(argv) {
@@ -584,11 +623,14 @@ async function main(argv) {
   if (argv.includes('--refresh')) {
     ensureStatusDir();
     return withLock(async () => {
-      await writeFirewallJson(readJson(path.join(STATUS_DIR, 'firewall.json'))?.message ?? '');
-      await writeOsJson(await osInfo());
+      await Promise.all([
+        writeFirewallJson(readJson(path.join(STATUS_DIR, 'firewall.json'))?.message ?? ''),
+        osInfo().then(writeOsJson),
+      ]);
       return 0;
     }, 60_000);
   }
+  if (argv.includes('--stdin')) return handle(fromStdin(), { direct: true, waitMs: 120_000 });
   return fromRequest();
 }
 

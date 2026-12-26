@@ -209,8 +209,10 @@ Order in `chain input` (policy drop): loopback → blocked (drop, before establi
 IPv6 breaks without them) → ICMP/ICMPv6 echo and errors (when `icmp`, rate limited) → custom deny rules → SSH
 brute-force limit (more than 10 new connections a minute per address) → SSH → 80/443 → RTMP/SRT (any or trusted)
 → WebRTC (udp+tcp) → custom allow rules → `counter name "dropped" drop`. IPv4 and IPv6 use separate named interval
-sets. `restream-cli firewall-enable` / `firewall-disable` (root) apply without rollback timer; the helper only honours
-`noRollback` when the request file is owned by root.
+sets. `restream-cli firewall-enable` / `firewall-disable` (as root) apply without rollback timer: the wrapper runs the app
+as `restream` (`cli.js firewall-enable` saves the setting and prints the request as one line of JSON) and pipes that
+into `node deploy/ops/restream-ops.mjs --stdin`, which only root can start. A request file never skips the timer
+(`params.noRollback` is refused as an unknown field), whoever owns it.
 
 ### Ingest refused by trusted sources
 When `ingest.rtmp` or `ingest.srt` is `trusted` and the publisher's IP is not in `trusted`, the auth hook refuses

@@ -201,6 +201,12 @@ export async function getSettings(sql: Sql): Promise<Settings> {
   return out as unknown as Settings;
 }
 
+/** One settings group (stored value over its default): a single-row read for hot paths. */
+export async function getSetting<K extends keyof Settings>(sql: Sql, key: K): Promise<Settings[K]> {
+  const [row] = await sql<{ value: unknown }[]>`SELECT value FROM settings WHERE key = ${key}`;
+  return merge(structuredClone(defaultSettings[key]), row?.value) as Settings[K];
+}
+
 export async function setSettings(sql: Sql, patch: Partial<Settings>) {
   for (const [k, v] of Object.entries(patch)) {
     if (v === undefined || !(k in defaultSettings)) continue;
