@@ -17,8 +17,10 @@
 #   --rtmp-port <port>     Public RTMP ingest port (default 1935).
 #   --srt-port <port>      Public SRT ingest port, UDP (default 8890).
 #   --webrtc-port <port>   Public WebRTC media port, UDP and TCP (default 8189).
-#   --firewall             Install and enable ufw with SSH, web and media ports open.
-#                          Without it, an already active ufw or firewalld only gets the ports added.
+#   --firewall             Turn on the Restream firewall (nftables): only SSH, web and the media ports open.
+#                          It replaces an active ufw or firewalld, and is managed in the console under
+#                          Administration > Firewall. Without it, an already active ufw or firewalld only
+#                          gets the ports added.
 #   --lang <en|nl>         Language of the installer (default en).
 #   --repo <url>           Git repository (default https://github.com/rhisijmuiden/restream.git).
 #   --skip-checks          Install even if the OS or the hardware is below the recommendation.
@@ -43,7 +45,7 @@ FIRSTBOOT_CONF="$ETC_DIR/firstboot.conf"
 FIRSTBOOT_PENDING="$ETC_DIR/firstboot-pending"
 FIRSTBOOT_FAILED="$DATA_DIR/firstboot-failed"
 CREDENTIALS_FILE="/root/restream-credentials.txt"
-NODE_MAJOR=22
+NODE_MAJOR=26
 DOMAIN=""
 ADMIN_EMAIL=""
 ADMIN_NAME=""
@@ -96,13 +98,13 @@ declare -A MSG_en=(
   [port_webrtc]="Public WebRTC media port (UDP and TCP):"
   [port_bad]="Port %s cannot be used. Choose a number from 1 to 65535 that is not 80, 443 or one of Restream's internal ports (5432, 8080, 8322, 8554, 8888, 8889, 9997, 1936), and not the same as another media port."
   [fw_title]="Firewall"
-  [fw_active]="An active firewall (%s) was found. The web and media ports will be opened in it."
-  [fw_ask]="No active firewall was found. Install and enable ufw, with only SSH, web (80, 443) and the media ports open?\n\nChoose No if your provider has a firewall of its own; then open those ports there."
+  [fw_active]="An active firewall (%s) was found. The web and media ports will be opened in it.\n\nYou can switch to the Restream firewall later in the console (Administration > Firewall)."
+  [fw_ask]="No active firewall was found. Turn on the Restream firewall, with only SSH, web (80, 443) and the media ports open?\n\nYou can change it later in the console (Administration > Firewall), for example to accept RTMP only from your own encoders.\n\nChoose No if your provider has a firewall of its own; then open those ports there."
   [summary_title]="Ready to install"
   [summary_text]="Restream will be installed with these settings:\n\n  Address:      %s\n  HTTPS:        %s\n  Administrator: %s\n  Channel:      %s\n  Ports:        RTMP %s, SRT %s, WebRTC %s\n  Firewall:     %s\n\nStart the installation?"
   [yes]="Yes"
   [no]="No"
-  [fw_enable]="enable ufw"
+  [fw_enable]="Restream firewall on"
   [fw_keep]="leave as it is"
   [tls_sum_le]="Let's Encrypt"
   [tls_sum_self]="self-signed certificate"
@@ -122,6 +124,8 @@ declare -A MSG_en=(
   [s_fw]="Firewall"
   [s_health]="Waiting for Restream to start"
   [s_network]="Waiting for the network"
+  [fw_unsupported]="The Restream firewall cannot run here (nftables is not available, for example in a restricted container). Opening the ports in an active firewall instead."
+  [s_ops]="System tools (updates, security scan, firewall)"
   [le_failed]="Let's Encrypt failed (does DNS for %s point here, and is port 80 reachable?). Using a self-signed certificate for now; run restream-setup again later."
   [fw_none]="No active firewall found. If your provider has one, allow TCP 80, 443, %s and %s, and UDP %s and %s."
   [done_title]="Restream is installed"
@@ -162,13 +166,13 @@ declare -A MSG_nl=(
   [port_webrtc]="Openbare WebRTC-mediapoort (UDP en TCP):"
   [port_bad]="Poort %s kan niet. Kies een getal van 1 tot 65535 dat niet 80, 443 of een interne poort van Restream is (5432, 8080, 8322, 8554, 8888, 8889, 9997, 1936), en niet gelijk aan een andere mediapoort."
   [fw_title]="Firewall"
-  [fw_active]="Er is een actieve firewall (%s) gevonden. De web- en mediapoorten worden daarin opengezet."
-  [fw_ask]="Er is geen actieve firewall gevonden. ufw installeren en aanzetten, met alleen SSH, web (80, 443) en de mediapoorten open?\n\nKies Nee als je provider zelf een firewall heeft; zet die poorten dan daar open."
+  [fw_active]="Er is een actieve firewall (%s) gevonden. De web- en mediapoorten worden daarin opengezet.\n\nOverstappen op de Restream-firewall kan later in de console (Beheer > Firewall)."
+  [fw_ask]="Er is geen actieve firewall gevonden. De Restream-firewall aanzetten, met alleen SSH, web (80, 443) en de mediapoorten open?\n\nAanpassen kan later in de console (Beheer > Firewall), bijvoorbeeld om RTMP alleen van je eigen encoders toe te laten.\n\nKies Nee als je provider zelf een firewall heeft; zet die poorten dan daar open."
   [summary_title]="Klaar om te installeren"
   [summary_text]="Restream wordt geïnstalleerd met deze instellingen:\n\n  Adres:        %s\n  HTTPS:        %s\n  Beheerder:    %s\n  Kanaal:       %s\n  Poorten:      RTMP %s, SRT %s, WebRTC %s\n  Firewall:     %s\n\nDe installatie starten?"
   [yes]="Ja"
   [no]="Nee"
-  [fw_enable]="ufw aanzetten"
+  [fw_enable]="Restream-firewall aan"
   [fw_keep]="laten zoals het is"
   [tls_sum_le]="Let's Encrypt"
   [tls_sum_self]="zelfondertekend certificaat"
@@ -188,6 +192,8 @@ declare -A MSG_nl=(
   [s_fw]="Firewall"
   [s_health]="Wachten tot Restream draait"
   [s_network]="Wachten op het netwerk"
+  [fw_unsupported]="De Restream-firewall kan hier niet draaien (nftables is niet beschikbaar, bijvoorbeeld in een beperkte container). In plaats daarvan worden de poorten in een actieve firewall opengezet."
+  [s_ops]="Systeemhulpmiddelen (updates, beveiligingsscan, firewall)"
   [le_failed]="Let's Encrypt is mislukt (wijst DNS voor %s hierheen en is poort 80 bereikbaar?). Voorlopig wordt een zelfondertekend certificaat gebruikt; draai later restream-setup opnieuw."
   [fw_none]="Geen actieve firewall gevonden. Heeft je provider er een, sta dan TCP 80, 443, %s en %s toe, en UDP %s en %s."
   [done_title]="Restream is geïnstalleerd"
@@ -233,7 +239,7 @@ while [[ $# -gt 0 ]]; do
     --firstboot) MODE="firstboot"; ASSUME_YES=1; SKIP_CHECKS=1; shift ;;
     --no-fetch) NO_FETCH=1; shift ;;
     -y|--yes) ASSUME_YES=1; shift ;;
-    -h|--help) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "Unknown option: $1 (see --help)" ;;
   esac
 done
@@ -486,6 +492,12 @@ fi
 if [[ "$MODE" == "firstboot" ]]; then
   # Proxmox creates SSH host keys for a new container; other hosts (or a copied image) may not have any.
   if command -v ssh-keygen >/dev/null && ! compgen -G '/etc/ssh/ssh_host_*_key' >/dev/null; then ssh-keygen -A >/dev/null; fi
+  # The image carries the snakeoil certificate made while it was built (PostgreSQL uses it for SSL): give every
+  # container its own private key.
+  if command -v make-ssl-cert >/dev/null; then
+    make-ssl-cert generate-default-snakeoil --force-overwrite
+    if systemctl is-active --quiet postgresql; then systemctl restart postgresql; fi
+  fi
   step "$(t s_network)"
   for _ in $(seq 1 60); do PUBLIC_IP=$(primary_ip); [[ -n "$PUBLIC_IP" ]] && break; sleep 2; done
   [[ -n "$PUBLIC_IP" ]] || die "No IPv4 address after two minutes. Check the network of the container."
@@ -505,16 +517,6 @@ if [[ "$MODE" != "firstboot" ]]; then
   apt-get install -y -qq ca-certificates curl git gnupg openssl nginx postgresql postgresql-contrib ffmpeg whiptail >/dev/null
   # Images always carry certbot, so a domain can be added later without extra downloads.
   if [[ $USE_LE -eq 1 || "$MODE" == "build-image" ]]; then apt-get install -y -qq certbot python3-certbot-nginx >/dev/null; fi
-
-  if ! command -v node >/dev/null || [[ "$(node -p 'process.versions.node.split(".")[0]')" -lt $NODE_MAJOR ]]; then
-    step "$(t s_node "$NODE_MAJOR")"
-    install -d -m 0755 /etc/apt/keyrings
-    curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg
-    echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_MAJOR}.x nodistro main" > /etc/apt/sources.list.d/nodesource.list
-    apt-get update -qq
-    apt-get install -y -qq nodejs >/dev/null
-  fi
-  echo "Node.js $(node -v), PostgreSQL $(psql --version | awk '{print $3}')"
 elif [[ $USE_LE -eq 1 ]] && ! command -v certbot >/dev/null; then
   apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq certbot python3-certbot-nginx >/dev/null
 fi
@@ -537,6 +539,13 @@ if [[ "$MODE" != "firstboot" ]]; then
     git clone --branch "$BRANCH" "$REPO_URL" "$APP_DIR"
   fi
   chown -R root:root "$APP_DIR"
+fi
+# shellcheck source=lib/system.sh
+. "$APP_DIR/deploy/lib/system.sh"
+if [[ "$MODE" != "firstboot" ]]; then
+  step "$(t s_node "$NODE_MAJOR")"
+  ensure_node
+  echo "Node.js $(node -v), PostgreSQL $(psql --version | awk '{print $3}')"
 fi
 
 # --- Database and secrets -----------------------------------------------------
@@ -574,6 +583,9 @@ DATA_DIR=${DATA_DIR}
 UPDATER_ENABLED=true
 UPDATE_REQUEST_DIR=${DATA_DIR}/update-request
 UPDATE_STATUS_DIR=${STATUS_DIR}
+OPS_ENABLED=true
+OPS_REQUEST_DIR=${OPS_REQUEST_DIR}
+OPS_STATUS_DIR=${OPS_STATUS_DIR}
 EOF
     umask 022
     chown root:restream "$ENV_FILE"
@@ -591,13 +603,20 @@ if [[ "$MODE" != "firstboot" ]]; then
   cd "$APP_DIR"
   npm ci --no-audit --no-fund --loglevel=error
   npm run build --silent
+  # Test-only packages are not needed to run (update.sh's npm ci installs them again for its build).
+  npm prune --omit=dev --no-audit --no-fund --loglevel=error
   printf '{"version":"%s","commit":"%s","branch":"%s","builtAt":"%s"}\n' \
     "$(node -p "require('./package.json').version")" "$(git rev-parse HEAD)" "$BRANCH" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > build-info.json
 
   cat > /usr/local/bin/restream-cli <<'EOF'
 #!/bin/sh
-# Restream maintenance: create-admin, reset-password, reset-2fa, migrate, backup, backups, restore
+# Restream maintenance: create-admin, reset-password, reset-2fa, migrate, backup, backups, restore,
+# firewall-enable, firewall-disable
 set -a; . /etc/restream/restream.env; set +a
+case "$1" in
+  # Written as root, so the ops helper accepts the firewall without the console's 60-second rollback timer.
+  firewall-enable|firewall-disable) exec /usr/bin/node /opt/restream/server/dist/cli.js "$@" ;;
+esac
 exec runuser -u restream -- /usr/bin/node /opt/restream/server/dist/cli.js "$@"
 EOF
   chmod 0755 /usr/local/bin/restream-cli
@@ -648,6 +667,9 @@ fi
 echo "MediaMTX $(/usr/local/bin/mediamtx --version | head -1), $(ffmpeg -version | head -1 | awk '{print $1, $3}')"
 
 # --- Services -----------------------------------------------------------------
+step "$(t s_ops)"
+ensure_ops "$APP_DIR" "$ENV_FILE"
+
 step "$(t s_services)"
 cd "$APP_DIR"
 install -m 0644 deploy/systemd/restream.service deploy/systemd/restream-updater.service deploy/systemd/restream-updater.path /etc/systemd/system/
@@ -659,7 +681,7 @@ if [[ "$MODE" == "build-image" ]]; then
   exit 0
 fi
 systemctl daemon-reload
-systemctl enable --now restream-updater.path >/dev/null 2>&1
+systemctl enable --now restream-updater.path restream-ops.path >/dev/null 2>&1
 systemctl enable restream.service >/dev/null 2>&1
 systemctl restart restream.service
 
@@ -705,9 +727,12 @@ fi
 # --- Firewall -----------------------------------------------------------------
 step "$(t s_fw)"
 FIREWALL_NOTE=""
-if [[ $FIREWALL -eq 1 ]]; then
-  enable_ufw
-elif ! open_firewall; then
+if [[ $FIREWALL -eq 1 ]] && restream-cli firewall-enable; then
+  :
+elif [[ $FIREWALL -eq 1 ]] && { warn "$(t fw_unsupported)"; ! open_firewall; }; then
+  FIREWALL_NOTE=$(t fw_none "$RTMP_PORT" "$WEBRTC_PORT" "$SRT_PORT" "$WEBRTC_PORT")
+  echo "$FIREWALL_NOTE"
+elif [[ $FIREWALL -eq 0 ]] && ! open_firewall; then
   FIREWALL_NOTE=$(t fw_none "$RTMP_PORT" "$WEBRTC_PORT" "$SRT_PORT" "$WEBRTC_PORT")
   echo "$FIREWALL_NOTE"
 fi
@@ -720,6 +745,8 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 [[ $ok == 1 ]] || die "Restream did not start. See: journalctl -u restream -n 100"
+# Package list, versions and firewall state for the console, before anyone pressed "Check".
+ops_refresh "$APP_DIR"
 
 # --- Sign-in details ------------------------------------------------------------
 # At the end only the address, the user name and the password are shown (also at every root login).

@@ -57,8 +57,15 @@ exec >>"$LOG" 2>&1
 
 build() {
   cd "$APP_DIR" || return 1
+  if [[ -f deploy/lib/system.sh ]]; then
+    # shellcheck source=lib/system.sh
+    . deploy/lib/system.sh
+    ensure_node || return 1
+  fi
   log "npm ci"; npm ci --no-audit --no-fund --loglevel=error || return 1
   log "build"; npm run build --silent || return 1
+  # Test-only packages are not needed to run; the next update's npm ci installs them again for its build.
+  log "npm prune"; npm prune --omit=dev --no-audit --no-fund --loglevel=error || return 1
   printf '{"version":"%s","commit":"%s","branch":"%s","builtAt":"%s"}\n' \
     "$(node -p "require('./package.json').version")" "$(git rev-parse HEAD)" "$BRANCH" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > build-info.json
 }
@@ -122,8 +129,14 @@ log "restart"
 systemctl restart restream
 healthy || rollback "the new version did not start"
 
-# Refresh the updater units shipped with the new version.
+# Refresh the updater and ops units shipped with the new version.
 install -m 0644 "$APP_DIR"/deploy/systemd/restream*.service "$APP_DIR"/deploy/systemd/restream-updater.path /etc/systemd/system/ && systemctl daemon-reload
+if [[ -f "$APP_DIR/deploy/lib/system.sh" ]]; then
+  # shellcheck source=lib/system.sh
+  . "$APP_DIR/deploy/lib/system.sh"
+  ensure_ops "$APP_DIR" /etc/restream/restream.env || log "ops helper setup failed (the console's system tools stay unavailable)"
+  ops_refresh "$APP_DIR"
+fi
 
 # Login message and the setup wizard command (added in 1.8.0) for installations made before.
 [[ -f "$APP_DIR/deploy/welcome.sh" ]] && install -m 0644 "$APP_DIR/deploy/welcome.sh" /etc/profile.d/zz-restream-welcome.sh

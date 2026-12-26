@@ -2,7 +2,7 @@
 # Media stack for Restream: FFmpeg (outputs) and MediaMTX (RTMP/SRT ingest, HLS/WebRTC playback).
 # Sourced by install.sh and update.sh, which run as root. Safe to run again: it only changes what differs.
 
-MEDIAMTX_VERSION="v1.21.3"
+MEDIAMTX_VERSION="v1.23.0"
 # Public ports: RTMP ingest, SRT ingest, WebRTC media (UDP, with TCP as fallback).
 # Defaults; the installer can store other ports in restream.env (RTMP_PORT, SRT_PORT, WEBRTC_PORT).
 MEDIA_RTMP_PORT=1935
@@ -55,6 +55,14 @@ install_mediamtx() {
 # ensure_media <app_dir> <etc_dir>: FFmpeg, MediaMTX binary, user, config and service.
 ensure_media() {
   local app_dir=$1 etc_dir=$2 changed=0 current host tmpcfg
+  # Node.js and the ops helper (1.10.0). Done here too because an update runs the update.sh of the version it
+  # updates from, which only knows ensure_media; both calls are cheap when nothing needs to change.
+  if [[ -f "$app_dir/deploy/lib/system.sh" && -f "$etc_dir/restream.env" ]]; then
+    # shellcheck source=system.sh
+    . "$app_dir/deploy/lib/system.sh"
+    ensure_node || return 1
+    ensure_ops "$app_dir" "$etc_dir/restream.env" || return 1
+  fi
   if ! command -v ffmpeg >/dev/null; then
     media_log "Installing FFmpeg"
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg >/dev/null || return 1
