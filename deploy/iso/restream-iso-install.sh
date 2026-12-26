@@ -36,7 +36,8 @@ emptyscale=,gray fullscale=,cyan helpline=white,black roottext=cyan,black'
 
 # --- Kernel command line ---------------------------------------------------------
 declare -A ARG=()
-for w in $(cat /proc/cmdline); do
+read -ra CMDLINE_WORDS </proc/cmdline
+for w in "${CMDLINE_WORDS[@]}"; do
   case "$w" in restream.*=*) k=${w%%=*}; ARG[${k#restream.}]=${w#*=} ;; esac
 done
 AUTO=0; [[ "${ARG[auto]:-0}" == 1 ]] && AUTO=1
@@ -380,6 +381,12 @@ EOF
   run mount -t proc proc "$TARGET/proc"; run mount -t sysfs sys "$TARGET/sys"; run mount -t tmpfs tmpfs "$TARGET/run"
   if [[ $efi -eq 1 ]]; then run mount -t efivarfs efivarfs "$TARGET/sys/firmware/efi/efivars" || true; fi
   printf 'root:%s\n' "$ROOTPW" | chroot "$TARGET" chpasswd 2>>"$LOG" || { fail "setting the root password"; return 1; }
+  # A generated password was shown on the console (and may sit in a serial-console log): it must be changed at first login.
+  if [[ $RANDOM_PW -eq 1 ]]; then run chroot "$TARGET" chage -d 0 root || true; fi
+  # Debian makes one "snakeoil" key pair when the image is built; give every machine its own.
+  if [[ -x "$TARGET/usr/sbin/make-ssl-cert" ]]; then
+    run chroot "$TARGET" make-ssl-cert generate-default-snakeoil --force-overwrite || log "could not renew the snakeoil certificate"
+  fi
 
   progress 88 "$(t p_boot)"
   run chroot "$TARGET" grub-install --target=i386-pc "$DISK" || { fail "grub-install (BIOS)"; return 1; }
@@ -392,7 +399,7 @@ EOF
 
   progress 96 "$(t p_done)"
   { echo "installed $(date -u +%FT%TZ) from $VERSION ($CHANNEL) on $DISK"
-    [[ $RANDOM_PW -eq 1 ]] && echo "random root password: $ROOTPW"
+    [[ $RANDOM_PW -eq 1 ]] && echo "random root password (must be changed at first login): $ROOTPW"
   } >> "$LOG"
   install -m 0600 "$LOG" "$TARGET/var/log/restream-iso-install.log"
   sync

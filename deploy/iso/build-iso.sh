@@ -134,6 +134,8 @@ log "Cleaning up"
 in_root apt-get clean
 rm -rf "$ROOTFS"/var/lib/apt/lists/* "$ROOTFS"/tmp/* "$ROOTFS"/var/tmp/*
 rm -f "$ROOTFS/usr/sbin/policy-rc.d" "$ROOTFS"/etc/ssh/ssh_host_*
+# The snakeoil key pair from the build would be shared by every machine; the installer makes a new one.
+rm -f "$ROOTFS/etc/ssl/private/ssl-cert-snakeoil.key" "$ROOTFS/etc/ssl/certs/ssl-cert-snakeoil.pem"
 rm -f "$ROOTFS/etc/resolv.conf"; ln -s ../run/systemd/resolve/stub-resolv.conf "$ROOTFS/etc/resolv.conf"
 : > "$ROOTFS/etc/machine-id"; rm -f "$ROOTFS/var/lib/dbus/machine-id"
 : > "$ROOTFS/etc/fstab"
