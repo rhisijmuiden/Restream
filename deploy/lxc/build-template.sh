@@ -16,6 +16,7 @@ SUITE="trixie"
 MIRROR="http://deb.debian.org/debian"
 ROOTFS=""
 KEEP=0
+PACK=1
 SRC_DIR=$(cd "$(dirname "$0")/../.." && pwd)
 
 while [[ $# -gt 0 ]]; do
@@ -25,6 +26,8 @@ while [[ $# -gt 0 ]]; do
     --mirror) MIRROR="${2:-}"; shift 2 ;;
     --rootfs) ROOTFS="${2:-}"; shift 2 ;;
     --keep) KEEP=1; shift ;;
+    # Leave the finished root file system in --rootfs instead of packing it (used by deploy/iso/build-iso.sh).
+    --no-pack) PACK=0; KEEP=1; shift ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -103,6 +106,7 @@ printf 'Restream %s: being set up on this first start. Log in as root to see the
 printf '{"name":"restream","version":"%s","channel":"%s","commit":"%s","builtAt":"%s"}\n' \
   "$VERSION" "$CHANNEL" "$(git -C "$ROOTFS/opt/restream" rev-parse HEAD)" "$(date -u +%FT%TZ)" > "$ROOTFS/etc/restream-template.json"
 unmount_all
+if [[ $PACK -eq 0 ]]; then log "Root file system left in $ROOTFS"; exit 0; fi
 
 log "Packing $NAME.tar.zst"
 tar --numeric-owner --xattrs --acls -C "$ROOTFS" \
