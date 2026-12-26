@@ -87,8 +87,9 @@ sleep 30  # let the first start finish its last steps
 stop_vm
 
 echo "== 3. Boot with UEFI (OVMF)"
-OVMF_CODE=$(ls /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd 2>/dev/null | head -1)
-OVMF_VARS_SRC=$(ls /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd 2>/dev/null | head -1)
+first_file() { local f; for f in "$@"; do [[ -f "$f" ]] && { echo "$f"; return 0; }; done; echo "none of: $*" >&2; return 1; }
+OVMF_CODE=$(first_file /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd)
+OVMF_VARS_SRC=$(first_file /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd)
 cp "$OVMF_VARS_SRC" "$DIR/vars.fd"
 "${QEMU[@]}" -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" -drive "if=pflash,format=raw,file=$DIR/vars.fd" \
   -serial "file:$DIR/boot-uefi.log" &

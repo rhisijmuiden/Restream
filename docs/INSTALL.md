@@ -149,7 +149,7 @@ restream.domain=live.example.com restream.email=admin@example.com
 restream.rootpw=… restream.finish=reboot|poweroff
 ```
 
-`restream.disk` may be left out when the machine has exactly one disk. Without `restream.rootpw` a random root password is set and shown on the console; `restream.rootpw` is visible to anyone on the live system, so use it only in closed networks.
+`restream.disk` may be left out when the machine has exactly one disk. Without `restream.rootpw` a random root password is set, shown on the console and must be changed at the first login; `restream.rootpw` is visible to anyone on the live system, so use it only in closed networks.
 
 ## Updates and the production/test channel
 

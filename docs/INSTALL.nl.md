@@ -149,7 +149,7 @@ restream.domain=live.voorbeeld.nl restream.email=admin@voorbeeld.nl
 restream.rootpw=… restream.finish=reboot|poweroff
 ```
 
-`restream.disk` mag weg als de machine precies één schijf heeft. Zonder `restream.rootpw` wordt een willekeurig root-wachtwoord ingesteld en op de console getoond; `restream.rootpw` is voor iedereen op het live-systeem zichtbaar, dus gebruik het alleen in afgesloten netwerken.
+`restream.disk` mag weg als de machine precies één schijf heeft. Zonder `restream.rootpw` wordt een willekeurig root-wachtwoord ingesteld en op de console getoond, en moet het bij de eerste login gewijzigd worden; `restream.rootpw` is voor iedereen op het live-systeem zichtbaar, dus gebruik het alleen in afgesloten netwerken.
 
 ## Updates en het productie-/testkanaal
 
