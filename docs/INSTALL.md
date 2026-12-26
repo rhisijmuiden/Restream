@@ -30,10 +30,10 @@ The wizard asks, in English or Dutch:
 4. **Administrator**: email address (the user name) and display name.
 5. **Channel**: production (`main`) or test (`test`). You can switch later in the console.
 6. **Ports**: the standard media ports (RTMP 1935/tcp, SRT 8890/udp, WebRTC 8189/udp+tcp) or your own. The console always uses 80 and 443.
-7. **Firewall**: an active ufw or firewalld gets the ports added; otherwise you can let it install and enable ufw.
+7. **Firewall**: an active ufw or firewalld gets the ports added; otherwise you can turn on the Restream firewall (nftables, only SSH, web and the media ports open).
 8. A **summary** to confirm.
 
-Then it installs PostgreSQL, nginx, Node.js 22, FFmpeg and MediaMTX as native services, builds Restream, and shows:
+Then it installs PostgreSQL, nginx, Node.js 26, FFmpeg and MediaMTX as native services, builds Restream, and shows:
 
 ```
 Restream is installed
@@ -61,7 +61,7 @@ curl -fsSL https://raw.githubusercontent.com/rhisijmuiden/restream/main/deploy/i
 | `--tls auto\|letsencrypt\|self-signed` | Certificate (auto: Let's Encrypt with a domain) |
 | `--channel production\|test` | Release channel |
 | `--rtmp-port`, `--srt-port`, `--webrtc-port` | Public media ports |
-| `--firewall` | Install and enable ufw |
+| `--firewall` | Turn on the Restream firewall (replaces an active ufw or firewalld) |
 | `--lang en\|nl` | Language of the installer |
 | `--skip-checks` | Install below the recommendation or on another OS |
 
@@ -113,6 +113,29 @@ For streaming from the internet, forward to the container: TCP 80 and 443 (conso
 ## Updates and the production/test channel
 
 Both ways install Restream as a git checkout in `/opt/restream` with the same updater. **Info › Updates** in the console checks for updates, installs them and switches between production (`main`) and test (`test`); a failed update is rolled back. From the shell: `restream-update [--channel production|test]`. A container made from the test template is on the test channel; switch in the console like on any server.
+
+## System updates, security scan and firewall
+
+The console also looks after the machine itself. The app never runs privileged commands: it drops a request that a
+small root helper (`restream-ops.path` → `restream-ops.service`, code in `deploy/ops/`) checks and runs.
+
+- **Info › Updates › System**: list of Debian package updates (security updates marked), *Update system packages*
+  (non-interactive `apt-get full-upgrade` that keeps changed config files; services whose libraries changed are
+  restarted with needrestart), reboot, and automatic updates (unattended-upgrades: security only or everything,
+  optional reboot time). *Update everything* updates the system packages and then Restream. In an LXC container the
+  kernel belongs to the Proxmox host, so kernel updates there never ask for a reboot of the container.
+- **Info › Updates › Security**: known vulnerabilities (CVEs) in the installed packages, from `debsecan`, with the
+  ones an update fixes first. **Components** shows the versions of Node.js, MediaMTX, FFmpeg, PostgreSQL and nginx.
+- **Administration › Firewall**: the Restream firewall (nftables, its own table `inet restream`). Choose who may
+  reach SSH (with brute-force protection) and the console, whether RTMP and SRT are open to everyone or only to
+  **trusted sources** (your encoders' addresses), whether WebRTC viewers can connect, blocked addresses and your
+  own allow/deny rules. Applying starts a 60-second safety timer: when the console cannot confirm the change (you
+  locked yourself out), the previous rules come back by themselves. Trusted sources are also checked by Restream
+  itself, so they work where nftables is not allowed. Turning the firewall on turns an active ufw or firewalld off
+  (and back on when you turn it off).
+- From the shell: `restream-cli firewall-enable` and `restream-cli firewall-disable` (no safety timer). If you lock
+  yourself out, use the Proxmox console or your provider's console and run `restream-cli firewall-disable`, or
+  `nft delete table inet restream`.
 
 ## Building the template yourself
 

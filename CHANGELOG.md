@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.10.0 · System updates, security scan and a firewall in the console
+
+- **Updates › System**: the Debian packages that can be updated (security updates marked), **Update system packages** (non-interactive full upgrade that keeps changed config files, then needrestart restarts services whose libraries changed), **Reboot**, and **automatic updates** (unattended-upgrades: security only or everything, optional reboot time). **Update everything** updates the system packages and then Restream. In an LXC container kernel updates never ask for a reboot, because the kernel belongs to the Proxmox host.
+- **Updates › Security**: known vulnerabilities (CVEs) in the installed packages, from debsecan, the ones an update fixes first. **Updates › Components**: versions of Node.js, MediaMTX, FFmpeg, PostgreSQL and nginx.
+- **Administration › Firewall** (nftables, its own table `inet restream`): who may reach SSH (with brute-force protection) and the console, RTMP and SRT from everyone or only from **trusted sources** (your encoders), WebRTC for viewers, blocked addresses and your own allow/deny rules. Every change is loaded with a **60-second safety timer**: if the console cannot confirm it, the previous rules come back by themselves. The rules are loaded at boot (`restream-firewall.service`); an active ufw or firewalld is turned off and back on when you turn the firewall off. A warning before you lock yourself out of the console.
+- **Trusted sources are also checked by Restream itself** when an encoder starts publishing, so they work where nftables is not allowed (a restricted container). Refused publishers are logged as `ingest refused: source not trusted`.
+- All privileged work is done by a small root helper (`deploy/ops/restream-ops.mjs`, no dependencies) that picks up requests from the console like the updater does and checks every request itself. API: [docs/API_CONTRACT_SYSTEM.md](docs/API_CONTRACT_SYSTEM.md).
+- Installer: `--firewall` and the wizard's firewall question now turn on the Restream firewall instead of ufw; `restream-cli firewall-enable` and `firewall-disable` from the shell. nftables, debsecan, unattended-upgrades and needrestart are installed (also on existing installations by the next update).
+- **Node.js 26** (the active LTS; existing installations move to it on update) and **MediaMTX 1.23.0**. Test-only packages are removed after the build (`npm prune --omit=dev`), so they do not stay on production servers.
+- Containers made from the LXC template now create their own snakeoil certificate on the first start, instead of sharing the image's private key.
+
 ## 1.9.0 · WordPress plugin: your stream on your site the moment you go live
 
 - **WordPress plugin "Restream Live"**, downloadable from the new page **Broadcast › WordPress**. The download has the address of this Restream filled in, so it works as soon as it is activated (WordPress 6.5+, PHP 7.4+, English and Dutch).
