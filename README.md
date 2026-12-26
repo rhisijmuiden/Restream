@@ -6,7 +6,7 @@ Self-hosted stream multiplexer for Debian 13, installed with a single installer 
 
 ## Install
 
-Two ways, both with a guided setup. At the end you see only what you need: the address, the user name and the password. Full guide: [docs/INSTALL.md](docs/INSTALL.md) (Nederlands: [docs/INSTALL.nl.md](docs/INSTALL.nl.md)).
+Three ways, all with a guided setup. At the end you see only what you need: the address, the user name and the password. Full guide: [docs/INSTALL.md](docs/INSTALL.md) (Nederlands: [docs/INSTALL.nl.md](docs/INSTALL.nl.md)).
 
 **On a Debian 13 server** (recommended: 4 vCPU, 8 GB RAM, 80 GB SSD, 100 Mbps or more), as root:
 
@@ -27,6 +27,14 @@ https://github.com/rhisijmuiden/restream/releases/download/lxc-production/restre
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/rhisijmuiden/restream/main/deploy/proxmox/restream-ct.sh)"
 ```
+
+**As an appliance (any VM or a physical server)**: download the ISO, a Debian 13 installer with Restream pre-installed, boot it from CD or USB stick (BIOS or UEFI, Secure Boot off) and answer the questions (disk, network, host name, domain, administrator, root password). No internet is needed during the install.
+
+```
+https://github.com/rhisijmuiden/restream/releases/download/iso-production/restream-production-debian-13-amd64.iso
+```
+
+(or `iso-test/restream-test-debian-13-amd64.iso`). On the first start it sets itself up; log in as root on the console for the address, user name and password.
 
 At first sign-in you choose your own password and set up two-factor authentication.
 

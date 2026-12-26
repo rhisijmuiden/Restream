@@ -1,0 +1,9 @@
+[Unit]
+Description=Restream appliance installer (live system)
+Documentation=https://github.com/rhisijmuiden/restream/blob/main/docs/INSTALL.md
+# Booted instead of multi-user.target from the ISO (systemd.unit=restream-installer.target), so PostgreSQL,
+# nginx, Restream and its first start setup never run in the live system.
+Requires=basic.target
+Wants=restream-iso-installer.service
+After=basic.target restream-iso-installer.service
+AllowIsolate=yes
