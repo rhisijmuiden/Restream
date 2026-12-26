@@ -9,6 +9,42 @@ OPS_PACKAGES=(nftables debsecan unattended-upgrades needrestart)
 
 system_log() { if declare -F log >/dev/null; then log "$@"; else echo "$@"; fi; }
 
+# Primary key fingerprint of NodeSource's apt signing key (https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key).
+# A key with another fingerprint, or more than one key, is refused.
+NODESOURCE_KEY_FPR=${NODESOURCE_KEY_FPR:-6F71F525282841EEDAF851B42F59B5F99B1BE0B4}
+NODESOURCE_KEYRING=/etc/apt/keyrings/nodesource.gpg
+
+# key_fingerprint <file>: the primary fingerprint of the only key in an armored or binary key file (empty when the
+# file holds no key or more than one). Uses a throwaway GnuPG home, so nothing is imported anywhere.
+key_fingerprint() {
+  local home out
+  home=$(mktemp -d)
+  out=$(gpg --homedir "$home" --batch --quiet --with-colons --show-keys "$1" 2>/dev/null \
+    | awk -F: '$1 == "pub" { n++; want = 1; next } $1 == "fpr" && want { fpr = $10; want = 0 } END { if (n == 1) print fpr }')
+  rm -rf "$home"
+  printf '%s' "$out"
+}
+
+# ensure_nodesource_key: the NodeSource keyring, checked against NODESOURCE_KEY_FPR (also an existing one).
+ensure_nodesource_key() {
+  local tmp fpr
+  if [[ -s "$NODESOURCE_KEYRING" && "$(key_fingerprint "$NODESOURCE_KEYRING")" == "$NODESOURCE_KEY_FPR" ]]; then return 0; fi
+  tmp=$(mktemp -d)
+  if ! curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key -o "$tmp/key.asc"; then
+    rm -rf "$tmp"; system_log "Could not download the NodeSource signing key"; return 1
+  fi
+  fpr=$(key_fingerprint "$tmp/key.asc")
+  if [[ "$fpr" != "$NODESOURCE_KEY_FPR" ]]; then
+    rm -rf "$tmp"
+    system_log "NodeSource signing key refused: fingerprint ${fpr:-unreadable} is not the pinned ${NODESOURCE_KEY_FPR}"
+    return 1
+  fi
+  gpg --dearmor --yes -o "$tmp/nodesource.gpg" "$tmp/key.asc" && install -m 0644 "$tmp/nodesource.gpg" "$NODESOURCE_KEYRING"
+  local rc=$?
+  rm -rf "$tmp"
+  return $rc
+}
+
 # ensure_node: installs or upgrades Node.js to NODE_MAJOR from NodeSource (also moves an older repo to this major).
 ensure_node() {
   local have="" list=/etc/apt/sources.list.d/nodesource.list
@@ -18,9 +54,7 @@ ensure_node() {
   if [[ -n "$have" && "$have" -gt "$NODE_MAJOR" ]]; then return 0; fi
   system_log "Node.js ${have:-none} -> ${NODE_MAJOR} (NodeSource)"
   install -d -m 0755 /etc/apt/keyrings
-  if [[ ! -s /etc/apt/keyrings/nodesource.gpg ]]; then
-    curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg || return 1
-  fi
+  ensure_nodesource_key || return 1
   printf '%s\n' "$line" > "$list"
   apt-get update -qq -o Dir::Etc::sourcelist="$list" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 || apt-get update -qq || return 1
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs >/dev/null || return 1
